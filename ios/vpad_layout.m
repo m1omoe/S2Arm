@@ -189,29 +189,30 @@ static CGRect normalized_rect(NSDictionary *value) {
 }
 + (instancetype)buttonsForSafeRect:(CGRect)rect {
     CGFloat w = MAX(rect.size.width, 1), h = MAX(rect.size.height, 1), unit = MIN(w, h);
-    // 星布谷地按钮版（§5.1 设计提案，iPhone 横屏 832×419 安全区验算）：A 84pt 右下主键、Y 64pt 在 A 左上方 45° 间距 100pt；
-    //   工具环 ↑ 64pt 在右侧边缘中部偏上，←/→ 48pt 在它下方一排；X / ZL 56pt、ZR 48pt 在右上，取消 B 56pt 在 X 下方；
-    //   设置 ＋ 48pt 在左上；L / R 沿用默认布局的肩键位置，MINUS / DOWN 沿用顶部中间位置（schema 要求 14 键，见 readData）。
-    //   spec 顺序即 keyAt 重叠时的优先顺序：A 在最前（与 Y 的热区重叠时先认 A）。
-    CGFloat ax = w - 90, ay = h - 90;
-    NSArray *spec = @[@[@"A", @(ax), @(ay), @84, @42], @[@"B", @(w - 40), @(110), @56, @28],
-        @[@"X", @(w - 40), @(40), @56, @28], @[@"Y", @(ax - 71), @(ay - 71), @64, @32],
-        @[@"UP", @(w - 40), @(0.42 * h), @64, @32], @[@"LEFT", @(w - 104), @(0.42 * h + 76), @48, @24],
-        @[@"RIGHT", @(w - 48), @(0.42 * h + 76), @48, @24], @[@"ZL", @(w - 110), @(40), @56, @28],
-        @[@"ZR", @(w - 180), @(40), @48, @24], @[@"PLUS", @(40), @(40), @48, @24],
-        @[@"MINUS", @(w / 2 - 52), @(22 - rect.origin.y), @30, @15], @[@"L", @(0.135 * w), @(0.358 * h), @58, @16],
-        @[@"R", @(0.865 * w), @(0.358 * h), @58, @16], @[@"DOWN", @(w / 2 + 52), @(22 - rect.origin.y), @30, @15]];
+    // 按钮版（效果图 21 定稿；iPhone 15 Pro Max 安全区 814×410，设计空间 832×419 换算见 docs/触屏直通.md）：
+    //   可见键只有 6 个：A 树钮 92pt (724,342)、B 46pt (626,358)、X 背包 56pt (792,40)、Y 46pt (649,293)、
+    //   ZL 手机 56pt (754,108)、ZR 笑脸药丸 58×24 (442,37)；其余 8 键缺省隐藏（编辑页可恢复）：
+    //   UP 100pt 在转盘中心 (734,237)——转盘控件就是它，点手套开游戏内工具环；
+    //   L (260,37) / MINUS (310,37) / DOWN (555,37) / R (605,37) 停在顶行空位；
+    //   LEFT (60,130) / RIGHT (60,190) 停在左缘；PLUS (130,43) 停在齿轮药丸右侧。
+    //   spec 顺序即 keyAt 重叠时的优先顺序：A 在最前。最紧一对 A–UP（转盘）9.5pt。
+    //   spec 元素：(id, 中心 x, 中心 y, 宽, 高, 圆角)，宽高按点、位置按当前安全区比例。
+    NSArray *spec = @[@[@"A", @(w - 108), @(h - 77), @92, @92, @46], @[@"B", @(w - 206), @(h - 61), @46, @46, @23],
+        @[@"X", @(w - 40), @(40), @56, @56, @28], @[@"Y", @(w - 183), @(h - 126), @46, @46, @23],
+        @[@"UP", @(w - 98), @(h - 182), @100, @100, @50], @[@"LEFT", @(60), @(130), @44, @44, @22],
+        @[@"RIGHT", @(60), @(190), @44, @44, @22], @[@"ZL", @(w - 78), @(108), @56, @56, @28],
+        @[@"ZR", @(w - 390), @(37), @58, @24, @12], @[@"PLUS", @(130), @(43), @48, @48, @24],
+        @[@"MINUS", @(w / 2 - 106), @(37), @30, @30, @15], @[@"L", @(w / 2 - 156), @(37), @30, @30, @15],
+        @[@"R", @(w / 2 + 189), @(37), @30, @30, @15], @[@"DOWN", @(w / 2 + 139), @(37), @30, @30, @15]];
     NSMutableArray *buttons = [NSMutableArray array];
     for (NSArray *s in spec) {
-        CGFloat side = [s[3] doubleValue];
-        BOOL shoulder = [s[0] isEqualToString:@"ZL"] || [s[0] isEqualToString:@"ZR"] || [s[0] isEqualToString:@"L"] || [s[0] isEqualToString:@"R"];
-        CGFloat height = shoulder ? 32 : side;
+        CGFloat bw = [s[3] doubleValue], bh = [s[4] doubleValue];
         [buttons addObject:@{@"id": s[0], @"x": @(MAX(0, MIN(1, [s[1] doubleValue] / w))), @"y": @(MAX(0, MIN(1, [s[2] doubleValue] / h))),
-            @"width": @(side / unit), @"height": @(height / unit), @"cornerRadius": @([s[4] doubleValue] / unit)}];
+            @"width": @(bw / unit), @"height": @(bh / unit), @"cornerRadius": @([s[5] doubleValue] / unit)}];
     }
     NSDictionary *doc = @{@"schemaVersion": @1, @"id": S2AVPadLayoutButtonsIdentifier, @"name": S2AL(@"vpad.layout.buttonsLayout"), @"buttons": buttons,
-        @"sticks": @[@{@"id": @"left", @"activation": @{@"x": @0, @"y": @0, @"width": @0.5, @"height": @1}, @"radius": @(60 / unit)},
-                     @{@"id": @"right", @"activation": @{@"x": @0.5, @"y": @0, @"width": @0.5, @"height": @1}, @"radius": @(60 / unit)}]};
+        @"sticks": @[@{@"id": @"left", @"activation": @{@"x": @0, @"y": @0, @"width": @0.5, @"height": @1}, @"radius": @(56 / unit)},
+                     @{@"id": @"right", @"activation": @{@"x": @0.5, @"y": @0, @"width": @0.5, @"height": @1}, @"radius": @(56 / unit)}]};
     S2AVPadLayout *layout = [self new]; layout->_document = doc; layout->_identifier = S2AVPadLayoutButtonsIdentifier; layout->_name = doc[@"name"];
     layout->_buttons = buttons; layout->_sticks = doc[@"sticks"]; return layout;
 }

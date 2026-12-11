@@ -2,8 +2,10 @@
 // 跑：make native-test-vpad_buttons。只测宿主侧能算的部分（Foundation 单测编不到 UIKit，vpad.m 菜单切换靠 -fsyntax-only + 真机）：
 //   ① 选 buttons：写盘 .selection.json、重开仍是 buttons、不走 touch 那条路（不建 .last_keys.json、不改选中为 touch）
 //   ② buttons 是内置方案：isBuiltinIdentifier 真、selectedLayout 返回 nil 且不报错（没有对应文件）；
-//      buttonsForSafeRect 几何（832×419 安全区）：14 键齐全、A 84pt 在右下、Y 在 A 左上方 45° 间距约 100pt、工具环↑在右侧中部、
-//      X / ZL 在右上、设置 ＋ 在左上、左右摇杆激活区各半屏且半径 60pt；任意两键圆心距不小于半径和（-1pt 容差，最紧的是 Y–LEFT 约 1.3pt）
+//      buttonsForSafeRect 几何（832×419 安全区，效果图 21 定稿）：14 键齐全、A 树钮 92pt (724,342)、Y (649,293) / B (626,358) 各 46pt、
+//      转盘↑ 100pt (734,237)、X 背包 (792,40) / ZL 手机 (754,108) 各 56pt、ZR 笑脸药丸 58×24 (442,37)、
+//      PLUS (130,43) / L (260,37) / MINUS (310,37) / DOWN (555,37) / R (605,37) 顶行、LEFT (60,130) / RIGHT (60,190) 左缘、
+//      左右摇杆激活区各半屏且半径 56pt；任意两键圆心距不小于半径和（-1pt 容差，最紧的是 A–UP（转盘）约 9.5pt）
 //   ③ 从 buttons 切「仅触屏」再切回：.last_keys.json 记下 buttons，切回时按它恢复成 buttons（齿轮「隐藏按键」/「显示按键」同一条路）
 //   ④ id 为 buttons 的布局文件不进列表（内置名保留）：layouts 跳过并报一条诊断；saveLayout 直接拒绝
 //   ⑤ 旧 id gesture 是 buttons 的别名：selectIdentifier:@"gesture" 选中 buttons 且盘上写 buttons；
@@ -53,20 +55,33 @@ int main(void) { @autoreleasepool {
         double margin = hypot(dx, dy) - ([p[@"width"] doubleValue] + [q[@"width"] doubleValue]) * unit / 2;
         if (margin < minMargin) minMargin = margin;
     }
-    NSDictionary *a = btn(bl, @"A"), *y = btn(bl, @"Y"), *up = btn(bl, @"UP"), *x = btn(bl, @"X"), *zl = btn(bl, @"ZL"), *plus = btn(bl, @"PLUS");
+    NSDictionary *a = btn(bl, @"A"), *y = btn(bl, @"Y"), *b = btn(bl, @"B"), *up = btn(bl, @"UP"), *x = btn(bl, @"X"), *zl = btn(bl, @"ZL"), *zr = btn(bl, @"ZR"),
+        *plus = btn(bl, @"PLUS"), *l = btn(bl, @"L"), *r = btn(bl, @"R"), *minus = btn(bl, @"MINUS"), *down = btn(bl, @"DOWN"),
+        *left = btn(bl, @"LEFT"), *right = btn(bl, @"RIGHT");
     double ax = [a[@"x"] doubleValue] * w, ay = [a[@"y"] doubleValue] * h;
     double yx = [y[@"x"] doubleValue] * w, yy = [y[@"y"] doubleValue] * h;
     double distAY = hypot(ax - yx, ay - yy);
     NSDictionary *ls = bl.sticks[0], *rs = bl.sticks[1];
     BOOL geom = bl.buttons.count == 14 && [got isEqualToSet:want]
-        && fabs(ax - 742) < 2 && fabs(ay - 329) < 2 && fabs([a[@"width"] doubleValue] * unit - 84) < 1
-        && fabs(distAY - 100.4) < 3 && (ax - yx) > 0 && (ay - yy) > 0   // Y 在 A 左上方 45°，间距约 100pt
-        && fabs([up[@"x"] doubleValue] * w - 792) < 2 && fabs([up[@"y"] doubleValue] * h - 176) < 2
-        && fabs([x[@"x"] doubleValue] * w - 792) < 2 && fabs([zl[@"x"] doubleValue] * w - 722) < 2
-        && fabs([plus[@"x"] doubleValue] * w - 40) < 2 && fabs([plus[@"y"] doubleValue] * h - 40) < 2
+        && fabs(ax - 724) < 2 && fabs(ay - 342) < 2 && fabs([a[@"width"] doubleValue] * unit - 92) < 1   // A 树钮 92pt (724,342)
+        && fabs(distAY - 89.6) < 3 && (ax - yx) > 0 && (ay - yy) > 0   // Y 在 A 左上方，间距约 89.6pt
+        && fabs(yx - 649) < 2 && fabs(yy - 293) < 2 && fabs([y[@"width"] doubleValue] * unit - 46) < 1
+        && fabs([b[@"x"] doubleValue] * w - 626) < 2 && fabs([b[@"y"] doubleValue] * h - 358) < 2 && fabs([b[@"width"] doubleValue] * unit - 46) < 1
+        && fabs([up[@"x"] doubleValue] * w - 734) < 2 && fabs([up[@"y"] doubleValue] * h - 237) < 2 && fabs([up[@"width"] doubleValue] * unit - 100) < 1   // 转盘 100pt（UP 键的画法）
+        && fabs([x[@"x"] doubleValue] * w - 792) < 2 && fabs([x[@"y"] doubleValue] * h - 40) < 2 && fabs([x[@"width"] doubleValue] * unit - 56) < 1
+        && fabs([zl[@"x"] doubleValue] * w - 754) < 2 && fabs([zl[@"y"] doubleValue] * h - 108) < 2 && fabs([zl[@"width"] doubleValue] * unit - 56) < 1
+        && fabs([zr[@"x"] doubleValue] * w - 442) < 2 && fabs([zr[@"y"] doubleValue] * h - 37) < 2
+        && fabs([zr[@"width"] doubleValue] * unit - 58) < 1 && fabs([zr[@"height"] doubleValue] * unit - 24) < 1   // ZR 笑脸药丸 58×24（宽高分开算）
+        && fabs([plus[@"x"] doubleValue] * w - 130) < 2 && fabs([plus[@"y"] doubleValue] * h - 43) < 2
+        && fabs([l[@"x"] doubleValue] * w - 260) < 2 && fabs([l[@"y"] doubleValue] * h - 37) < 2
+        && fabs([r[@"x"] doubleValue] * w - 605) < 2 && fabs([r[@"y"] doubleValue] * h - 37) < 2
+        && fabs([minus[@"x"] doubleValue] * w - 310) < 2 && fabs([minus[@"y"] doubleValue] * h - 37) < 2
+        && fabs([down[@"x"] doubleValue] * w - 555) < 2 && fabs([down[@"y"] doubleValue] * h - 37) < 2
+        && fabs([left[@"x"] doubleValue] * w - 60) < 2 && fabs([left[@"y"] doubleValue] * h - 130) < 2
+        && fabs([right[@"x"] doubleValue] * w - 60) < 2 && fabs([right[@"y"] doubleValue] * h - 190) < 2
         && bl.sticks.count == 2 && fabs([ls[@"activation"][@"width"] doubleValue] - 0.5) < 0.01 && fabs([rs[@"activation"][@"x"] doubleValue] - 0.5) < 0.01
-        && fabs([ls[@"radius"] doubleValue] * unit - 60) < 1 && fabs([rs[@"radius"] doubleValue] * unit - 60) < 1
-        && minMargin >= -1;   // 任意两键圆心距不小于半径和（-1pt 容差）；最紧 Y–LEFT 约 1.3pt
+        && fabs([ls[@"radius"] doubleValue] * unit - 56) < 1 && fabs([rs[@"radius"] doubleValue] * unit - 56) < 1
+        && minMargin >= -1;   // 任意两键圆心距不小于半径和（-1pt 容差，ZR 药丸按 58pt 宽算、偏保守）；最紧 A–UP（转盘）约 9.5pt
     CK([S2AVPadLayout isBuiltinIdentifier:b] && sel == nil && e2 == nil && geom,
        "② buttons 是内置方案：isBuiltin 真、selectedLayout nil 且不报错；几何 14 键齐、A(%.0f,%.0f) Y 距 A %.1fpt、最小键距余量 %.1fpt（实得 %d %s %s 键数 %lu 摇杆 %lu）",
        ax, ay, distAY, minMargin, [S2AVPadLayout isBuiltinIdentifier:b], sel ? "非空" : "nil", e2 ? e2.localizedDescription.UTF8String : "无错",
