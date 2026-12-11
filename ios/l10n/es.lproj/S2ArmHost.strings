@@ -200,6 +200,8 @@
 "vpad.layout.problem.visibility" = "El ajuste de opacidad en reposo está dañado; se usa temporalmente el 25 %. Ajústalo de nuevo para corregir; el registro original se conserva.";
 "vpad.layout.touch" = "Solo táctil";
 "vpad.layout.touch.note" = "Oculta los botones en pantalla";
+"vpad.layout.gesture" = "Controles gestuales";
+"vpad.layout.gesture.note" = "Sin botones en pantalla; arrastra para mover las palancas, toca para A";
 "vpad.layouts.buttons.note" = "Muestra los botones en pantalla";
 "vpad.layouts.copyName" = "Copia de %@";
 "vpad.layouts.edit" = "Editar botones (posición, tamaño, opacidad, color)";
@@ -227,6 +229,7 @@
 "vpad.layouts.stickFixed.note" = "Los sticks permanecen en pantalla; arrástralos en Editar botones. Desactivado = el stick se centra donde tocas. Solo para este juego.";
 "vpad.layouts.title" = "Diseño táctil";
 "vpad.layouts.touch.note" = "Para juegos con controles táctiles propios. Los botones en pantalla se ocultan; mantén cuatro dedos 1,5 s para volver.";
+"vpad.layouts.gesture.note" = "Sin botones en pantalla: arrastra la mitad izquierda para caminar y la derecha para mirar; tocar = A, mantener = B, doble toque = mochila, toque con dos dedos cambia al modo menú. Mantén cuatro dedos 1,5 s para volver.";
 "vpad.menu.editDisabled" = "No hay botones para editar en modo solo táctil";
 "vpad.menu.hideKeys" = "Ocultar botones";
 "vpad.menu.showKeys" = "Mostrar botones";

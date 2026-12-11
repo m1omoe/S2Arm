@@ -10,6 +10,10 @@
 //   「触屏布局…」列表里的两个内置项二选一：默认布局 / 自定义方案 = 只显示虚拟按键，触摸全被这层吃掉，游戏收不到任何触点；
 //   「触屏直通」= 一个按键都不画、摇杆也不响应，所有手指直接进游戏，靠四指长按 1.5 s 的菜单切回来。
 //   两套方案互斥：按键方案不发触点（否则按 A / 推摇杆都会被游戏当成点按，误触），直通方案不发手柄。
+//   手势触控（内置方案 gesture）是第三条路：同样一个按键都不画，但手指先过手势状态机再决定发手柄还是透传触屏——
+//   游戏模式：左右半屏拖动 = 左右浮动摇杆（落指即中心、半径 60pt，圈和摇杆头不画），点按 = A、长按 0.45s = B、双击 / 右半屏上滑 = 背包 X；
+//   菜单模式：点按 / 拖动透传给游戏触屏（菜单、对话选项、背包整理、键盘、作画），同时只发零按键；
+//   双指轻点在两种模式间切换（手动；菜单自动切换做不了——前端读不到菜单状态，见 touch_config.m 普查）；右上角 8pt 圆点提示模式（灰 = 游戏，绿 = 菜单）。
 // 布局格式、文件管理与方案切换：vpad_layout / vpad_settings；拖拽编辑与吸附另行设计。
 // 弱链接[ios,lab,touchtest]：s2a_ap_snapshot（自动玩家（C#）提供；链接行按这行放行未定义，runtime/build.mk 自动收）
 // 弱链接[lab,touchtest]：s2a_dev_on（runtime/src/os.c 开发设施开关；App 里总有，只有触屏对照单测只编本文件一段、没链 os.c；输入工作台同样）
@@ -144,6 +148,28 @@ __attribute__((visibility("default"), used)) const char *s2a_padrec_mark(void) {
 enum { B_A = 0, B_B, B_X, B_Y, B_LS, B_RS, B_L, B_R, B_ZL, B_ZR, B_PLUS, B_MINUS, B_LEFT, B_UP, B_RIGHT, B_DOWN };
 // 八方向十字键的触点记成 kDpadHeld + 方向位（vpad_layout.h dpadDirectionsAt：上 1 / 下 2 / 左 4 / 右 8），publish 时换成按键位
 enum { kDpadHeld = 1000 };
+// ---- 隐形手势（内置方案 gesture）的阈值与每指槽：只改手感就改这里 ----
+//   阈值照抄 nxnative 手势版（长按 0.45s、拖动 8pt、双击 <0.3s、菜单点按等第二指 0.15s）：
+//   长按取 StarDuo WorldTouch.m 同值，拖动判别取 hle_touch.c 的 GESTURE_SLOP 同值，双击距离取本文件摇杆双击 LS/RS 的 40pt。
+//   取舍（与 nxnative 同款，写死在判定里）：① 点按 A 立即发，第二下 0.3s 内到才发 X——双击开背包前多一次 A，换来钓鱼咬钩不延迟；
+//   ② 菜单点按等 0.15s 看第二指，菜单点按慢 0.15s；③ 右半屏上滑抬手时才判 X，拖动中视角已实时转动；
+//   ④ 一指静止一指拖动时，静止指 0.45s 后仍会出 B（pair 形成后才不触发）；⑤ 菜单自动切换做不了（前端读不到菜单状态，见 touch_config.m 普查），只做手动双指切换。
+static const double kGestureLongPressSeconds = 0.45;
+static const CGFloat kGestureSlop = 8;
+static const double kGestureDoubleTapSeconds = 0.3;
+static const CGFloat kGestureDoubleTapDistance = 40;
+static const double kGestureMenuTapSeconds = 0.15;
+static const double kGesturePairSeconds = 0.3;
+static const CGFloat kGestureSwipeUpDistance = 60;
+static const double kGestureSwipeUpSpeed = 400;
+typedef struct {
+    BOOL active, lifted, longPressed;
+    int role, side;   // role：0 待判 / 1 摇杆 / 2 菜单透传 / 3 双指对 / 4 已判死（同侧摇杆被占）；side：摇杆 0 左 / 1 右
+    CGPoint down, last, up;
+    NSTimeInterval downAt, lastAt, upAt;
+    CGFloat maxMove;
+} S2AGestureTouch;
+enum { kGesturePending = 0, kGestureStick = 1, kGestureGame = 2, kGesturePair = 3, kGestureDead = 4 };
 static uint32_t dpad_bits(int dirs) {
     return (dirs & 1 ? 1u << B_UP : 0) | (dirs & 2 ? 1u << B_DOWN : 0) | (dirs & 4 ? 1u << B_LEFT : 0) | (dirs & 8 ? 1u << B_RIGHT : 0);
 }
@@ -304,6 +330,17 @@ void s2a_dprompt_ask(NSString *title, NSString *body, NSString *accept, NSString
     int32_t _slotX[16], _slotY[16]; uint8_t _slotState[16]; BOOL _slotStart[16];   // 0 空闲 / 1 按住 / 2 等发 End
     uint16_t _pointerSlots;   // 按键模式下虚拟按键收起时，触控板左键当触屏点占的槽（controller.m 转来，#1869 PR 2）
     NSMapTable<UITouch *, NSNumber *> *_slot;
+    // 隐形手势（内置方案 gesture）：同样不画按键、摇杆圈也不画；手指先过手势状态机再决定发手柄还是透传触屏。
+    //   游戏模式：左/右半屏拖动 = 左右摇杆（复用 _stick/_c/moveStick/publish），点按 = A 脉冲，长按 0.45s = B（按住保持），双击 / 右半屏上滑 = X；
+    //   菜单模式：手指走 beginSlot/moveSlot/endSlot 透传给 Hid.Touchscreen，同时只发零按键（readTouches 门控见下）。
+    //   双指轻点（两指落指间隔 <0.3s、均未移动、均未长按、抬指间隔 <0.3s）在两种模式间切换；进局 / 切方案都从游戏模式开始。
+    BOOL _gesture, _gestureMenu;
+    S2AGestureTouch _gestureSlots[16];
+    NSMapTable<UITouch *, NSNumber *> *_gestureMap;   // 触点 → 手势槽下标
+    NSTimeInterval _gestureLastTapAt; CGPoint _gestureLastTapPoint;   // 上一次游戏模式点按抬手（双击判 X 用）
+    int _gesturePairA, _gesturePairB;   // 双指对的两个槽下标，-1 没有
+    NSTimer *_gestureTimer; double _gestureTimerDue;   // 长按 0.45s / 菜单点按 0.15s / 双指对解散 0.3s 三者取最早到期（写法同 armHoldLock）
+    UIView *_gestureDot;   // 模式圆点：8pt，游戏模式灰、菜单模式绿
     UILabel *_hud;                          // 触屏真值那一行（见 g_hud_on）
     S2AScreenLockView *_screenLock;
     _Atomic int _screenLocked;   // HID 线程也读，遮罩本身只在主线程操作
@@ -375,6 +412,7 @@ static NSString *button_label(NSString *identifier) {
     self.multipleTouchEnabled = YES; self.backgroundColor = UIColor.clearColor; self.layer.zPosition = 1000;   // 压在其它子视图之上（直连出图层 11-02 起挂在最底层，host_adapt.m）
     _held = [NSMapTable strongToStrongObjectsMapTable];
     _slot = [NSMapTable strongToStrongObjectsMapTable];
+    _gestureMap = [NSMapTable strongToStrongObjectsMapTable]; _gesturePairA = _gesturePairB = -1;
     _inputEnabled = YES;
     _division=CGRectNull; _split=s2a_ios_play_layout().split;
     _controls=[[UIView alloc] initWithFrame:self.bounds]; _controls.userInteractionEnabled=NO; [self addSubview:_controls];
@@ -638,7 +676,7 @@ static NSString *vp_running_gid(void) { const char *g = getenv("S2A_LAUNCH_GAME_
           } } }
     [items addObject:[self sgradeSection]];
     UIAction *edit = vp_act(S2AL(@"vpad.edit.title"), @"gamecontroller", NO, ^{ [ws afterMenu:^{ [ws beginEditing]; }]; });
-    if (_touchOnly) { edit.attributes = UIMenuElementAttributesDisabled; edit.subtitle = S2AL(@"vpad.menu.editDisabled"); }
+    if (_touchOnly || _gesture) { edit.attributes = UIMenuElementAttributesDisabled; edit.subtitle = S2AL(@"vpad.menu.editDisabled"); }
     [items addObject:edit];
     // 外接键盘的改键页（keyboard_settings.m，#1869）：与「编辑虚拟按键」并排放第一层；接着键盘或这款改过键位才列（拔了键盘还能回来看 / 恢复默认）
     if (s2a_ios_keyboard_connected() || s2a_ios_mouse_connected() || s2a_ios_keyboard_customized())
@@ -654,6 +692,7 @@ static NSString *vp_running_gid(void) { const char *g = getenv("S2A_LAUNCH_GAME_
     addLayout(S2AVPadLayoutDefaultIdentifier, S2AL(@"vpad.layout.default"), nil);
     addLayout(S2AVPadLayout2DIdentifier, S2AL(@"vpad.layout.2d"), S2AL(@"vpad.layout.2d.note"));   // #268：一键切 2D，切回点「默认布局」
     addLayout(S2AVPadLayoutTouchIdentifier, S2AL(@"vpad.layout.touch"), S2AL(@"vpad.layout.touch.note"));
+    addLayout(S2AVPadLayoutGestureIdentifier, S2AL(@"vpad.layout.gesture"), S2AL(@"vpad.layout.gesture.note"));   // 隐形手势：无虚拟按键，拖动是摇杆、点按是 A，双指轻点切菜单模式
     for (S2AVPadLayout *l in st.layouts) if (![S2AVPadLayout isBuiltinIdentifier:l.identifier]) addLayout(l.identifier, l.displayName, nil);
     [lay addObject:vp_inline(@[vp_act(S2AL(@"vpad.menu.manageLayouts"), @"folder", NO, ^{ [ws afterMenu:^{ [ws openLayouts]; }]; })])];
     [items addObject:vp_sub(S2AL(@"vpad.layout.buttons"), @"square.grid.2x2", lay)];
@@ -921,9 +960,10 @@ static void snap_restart_result(int result, const char *detail, void *context) {
     }
 }
 - (void)openFullSettings { void s2a_diag_open_menu(void); s2a_diag_open_menu(); }   // 同四指长按：整页设置，游戏不退出，开着时触屏输入停住
-- (void)dealloc { [_screenLock removeFromSuperview]; [NSNotificationCenter.defaultCenter removeObserver:self]; [_gearFade invalidate]; [_fade invalidate]; [_holdLockTimer invalidate]; }
+- (void)dealloc { [_screenLock removeFromSuperview]; [NSNotificationCenter.defaultCenter removeObserver:self]; [_gearFade invalidate]; [_fade invalidate]; [_holdLockTimer invalidate]; [_gestureTimer invalidate]; }
 - (void)clearTouches {
     S2A_MAIN_ONLY("-[S2AVPadView clearTouches]");
+    [self gestureReset];   // 手势槽 / 定时器 / 双指对 / 上次点按全清（模式 _gestureMenu 不动：只是手指掉了，不是玩家要切模式）
     [_fade invalidate]; _fade = nil;
     [_held removeAllObjects]; _stickPress = 0;
     _hapticState = (S2AVPadHapticState){0}; memset(_stickTravel, 0, sizeof _stickTravel); _impactFeedback = nil;
@@ -946,7 +986,7 @@ static void snap_restart_result(int result, const char *detail, void *context) {
     CGPoint c = [_layoutStore stickCenter:side]; return CGPointMake(CGRectGetMinX(_safeRect) + c.x * _safeRect.size.width, CGRectGetMinY(_safeRect) + c.y * _safeRect.size.height);
 }
 - (void)restStick:(int)side {   // 松手 / 清触点后的样子：浮动隐藏，固定回到自己的位置（常驻）
-    BOOL show = _layoutStore.stickFixed && !_touchOnly && !CGRectIsEmpty(_safeRect) && _layout.sticks.count;   // 2D 布局没有摇杆：固定摇杆也不画
+    BOOL show = _layoutStore.stickFixed && !_touchOnly && !_gesture && !CGRectIsEmpty(_safeRect) && _layout.sticks.count;   // 2D 布局没有摇杆：固定摇杆也不画；手势触控连浮动圈都不画
     _ring[side].hidden = _knob[side].hidden = !show;
     if (show) _ring[side].center = _knob[side].center = [self fixedCenter:side];
 }
@@ -968,7 +1008,7 @@ static void snap_restart_result(int result, const char *detail, void *context) {
 - (void)rebuildKeys {
     g_theme = _layoutStore.keyTheme; [self refreshScales];
     for (UILabel *key in _keys) [key removeFromSuperview];
-    if (_touchOnly) { _keys = @[]; return; }   // 纯触屏：一个按键都不建，也就没有热点、没有长按能「呼出」的东西
+    if (_touchOnly || _gesture) { _keys = @[]; return; }   // 纯触屏 / 手势触控：一个按键都不建，也就没有热点、没有长按能「呼出」的东西
     NSMutableArray *keys = [NSMutableArray array]; NSArray *ids = button_ids();
     for (NSDictionary *button in _layout.buttons) {
         UILabel *key = [UILabel new]; NSString *identifier = button[@"id"];
@@ -993,6 +1033,8 @@ static void snap_restart_result(int result, const char *detail, void *context) {
     _layoutStore=[[S2AVPadLayoutStore alloc] initWithDirectory:_layoutDirectory settingsDirectory:_settingsDirectory split:_split];
     NSError *error; S2AVPadLayout *selected = [_layoutStore selectedLayout:&error];
     _touchOnly = _autoTouch || [_layoutStore.selectedIdentifier isEqualToString:S2AVPadLayoutTouchIdentifier];   // 自动切只覆盖本次运行
+    _gesture = [_layoutStore.selectedIdentifier isEqualToString:S2AVPadLayoutGestureIdentifier];
+    _gestureMenu = NO;   // 进局 / 切方案都从游戏模式开始（双指轻点再切菜单模式，不记在选择记录里）
     _usingDefault = !selected && !_touchOnly;
     _layout = selected ?: [self builtinLayout:[self layoutSafeRect]];
     _layoutProblem = error.localizedDescription;
@@ -1001,6 +1043,11 @@ static void snap_restart_result(int result, const char *detail, void *context) {
     atomic_store(&g_touch_only, _touchOnly ? 1 : 0); atomic_store(&g_user_chose, _layoutStore.manualChosen ? 1 : 0);
     s2a_ios_mouse_sync();   // 切到仅触屏：鼠标视角不该再锁着
     if (_touchOnly) { LOG("触屏布局：纯触屏（不显示虚拟按键，手指直接交给游戏）"); return; }
+    if (_gesture) {
+        if (!_gestureDot) { _gestureDot = [[UIView alloc] init]; _gestureDot.layer.cornerRadius = 4; _gestureDot.userInteractionEnabled = NO; _gestureDot.accessibilityIdentifier = @"vpad.gesture.dot"; [self addSubview:_gestureDot]; }
+        [self gestureUpdateDot]; [self setNeedsLayout]; [self gestureShowHintOnce];
+        LOG("触屏布局：手势触控（不显示虚拟按键，拖动推摇杆、点按是 A、双指轻点切菜单模式）"); return;
+    }
     LOG("触屏布局：应用 %s（schema 1）", _layout.identifier.UTF8String);
 }
 - (void)addLayoutAction:(UIAlertController *)menu controller:(UIViewController *)controller {
@@ -1018,7 +1065,7 @@ static void snap_restart_result(int result, const char *detail, void *context) {
         if (sheet.presentingViewController) [sheet dismissViewControllerAnimated:YES completion:show];
         else dispatch_async(dispatch_get_main_queue(), show);
     }]];
-    if (!_touchOnly) [menu addAction:[UIAlertAction actionWithTitle:S2AL(@"vpad.alert.editPositions") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    if (!_touchOnly && !_gesture) [menu addAction:[UIAlertAction actionWithTitle:S2AL(@"vpad.alert.editPositions") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         void (^go)(void) = ^{ [weakSelf beginEditing]; };
         UIAlertController *sheet = weakMenu;
         if (sheet.presentingViewController) [sheet dismissViewControllerAnimated:YES completion:go];
@@ -1077,7 +1124,7 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside]; return b;
 }
 - (void)beginEditing {
-    if (_editing || _touchOnly || _settingsOpen) return;
+    if (_editing || _touchOnly || _gesture || _settingsOpen) return;
     _editing = YES; _panelHidden = NO; [self clearTouches]; [_fade invalidate]; _fade = nil;
     s2a_pad_update(S2A_PAD_TOUCH, 0, 0, NULL);   // 编辑期间触屏源不可用：游戏收不到半截按键
     _drag = [NSMapTable strongToStrongObjectsMapTable]; _dragOffset = [NSMapTable strongToStrongObjectsMapTable];
@@ -1359,7 +1406,7 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
     return r;
 }
 - (NSString *)layoutName {
-    return _touchOnly ? S2AL(@"vpad.layout.touch") : _usingDefault && ![_layout.identifier isEqualToString:S2AVPadLayout2DIdentifier] ? S2AL(@"vpad.layout.buttons") : _layout.displayName;
+    return _touchOnly ? S2AL(@"vpad.layout.touch") : _gesture ? S2AL(@"vpad.layout.gesture") : _usingDefault && ![_layout.identifier isEqualToString:S2AVPadLayout2DIdentifier] ? S2AL(@"vpad.layout.buttons") : _layout.displayName;
 }
 - (UIViewController *)layoutController {
     __weak S2AVPadView *weakSelf = self;
@@ -1430,6 +1477,10 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
         _ring[side].bounds = CGRectMake(0, 0, 2 * _radius[side] + 4, 2 * _radius[side] + 4); _ring[side].layer.cornerRadius = _radius[side] + 2;
         CGFloat knob = _radius[side] * 52 / 60; _knob[side].bounds = CGRectMake(0, 0, knob, knob); _knob[side].layer.cornerRadius = knob / 2;
     }
+    if (_gestureDot) {   // 手势模式圆点：右上角边缘，8pt；在快照按钮下一行，不遮画面
+        CGRect g = self.safeAreaLayoutGuide.layoutFrame; CGFloat inset = MIN(self.bounds.size.width, self.bounds.size.height) >= 500 ? 20 : 4;
+        _gestureDot.frame = CGRectMake(CGRectGetMaxX(g) - inset - 8, CGRectGetMinY(g) + inset + 44, 8, 8); [self bringSubviewToFront:_gestureDot];
+    }
 }
 // 与 layoutSubviews 摆键同一份几何（frameForButton + _safeRect），取键逻辑在 vpad_layout.m buttonAt:（单测 t_vpad_stick_press）
 - (int)keyAt:(CGPoint)p {
@@ -1469,7 +1520,7 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
 }
 // 碰屏恢复按键高亮；闲置 3 秒后降至玩家设定的最低透明度（缺省 25%）。
 - (void)wake {
-    if (self.hidden || _touchOnly || _editing) return;   // 纯触屏没有要显示 / 淡出的按键；编辑中按键常亮
+    if (self.hidden || _touchOnly || _gesture || _editing) return;   // 纯触屏 / 手势触控没有要显示 / 淡出的按键；编辑中按键常亮
     [_fade invalidate]; for (UILabel *l in _keys) {
         [l.layer removeAnimationForKey:@"opacity"];
         l.alpha = _holdLock.locked >> l.tag & 1 ? 1 : [self keyAlpha:l active:YES];   // 锁定的键不淡出，闭锁标记始终看得清
@@ -1480,11 +1531,11 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
 }
 - (void)setInputEnabled:(BOOL)enabled {
     S2A_MAIN_ONLY("-[S2AVPadView setInputEnabled:]");
-    BOOL hide = !enabled && !_touchOnly;   // 纯触屏模式下接了实体手柄也留着这一层：手指和手柄是两条独立输入
+    BOOL hide = !enabled && !_touchOnly && !_gesture;   // 纯触屏 / 手势触控模式下接了实体手柄也留着这一层：手指和手柄是两条独立输入
     if (_inputEnabled == enabled && self.hidden == hide) return;
     _inputEnabled = enabled; [self clearTouches];
     for (UILabel *key in _keys) [key.layer removeAllAnimations];
-    self.userInteractionEnabled = enabled || _touchOnly; self.hidden = hide; self.accessibilityElementsHidden = hide;
+    self.userInteractionEnabled = enabled || _touchOnly || _gesture; self.hidden = hide; self.accessibilityElementsHidden = hide;
     if (enabled) { [self publish]; [self wake]; }
     LOG("触屏手柄：%s", enabled ? "恢复" : "隐藏并清空触点");
 }
@@ -1569,10 +1620,11 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
 // HID 线程每帧调一次。返回触点个数（≤ 16）；attributes 用 TouchAttribute（1 = Start、2 = End、0 = 无）。
 // 只有「触屏直通」方案才写触点：虚拟按键方案（含默认布局）整层吃掉触摸，游戏收不到任何触点——
 //   否则手指去按 A / 摇杆时会被当成点按，游戏里的按钮跟着误触发。
+//   手势触控是唯一的例外：菜单模式下手指透传（游戏模式仍只发手柄、触屏恒空），分屏下手势退化为 Tap 式透传。
 - (int)readTouches:(int32_t *)xy attributes:(uint32_t *)attributes {
     @synchronized(self) {
         // 不碰 UIKit（hidden 之类）——这是 HID 线程。暂停期间不留半截触点，免得恢复后补发一帧 End。
-        if (_settingsOpen || (!_touchOnly && !_pointerSlots) || atomic_load(&_screenLocked)) { for (int i = 0; i < 16; i++) _slotState[i] = 0; _pointerSlots = 0; return 0; }
+        if (_settingsOpen || (!_touchOnly && !_pointerSlots && !(_gesture && (_gestureMenu || _split))) || atomic_load(&_screenLocked)) { for (int i = 0; i < 16; i++) _slotState[i] = 0; _pointerSlots = 0; return 0; }
         int n = 0;
         for (int i = 0; i < 16; i++) {
             if (_slotState[i] == 0) continue;
@@ -1639,6 +1691,190 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
     _ax[2 * k] = (int16_t)lround(output.x * 32767); _ax[2 * k + 1] = (int16_t)lround(-output.y * 32767);
     _knob[k].center = CGPointMake(_c[k].x + dx * radius, _c[k].y + dy * radius);
 }
+// ---- 隐形手势（内置方案 gesture）的状态机：判定顺序写死——先双指对、再长按、再拖动 / 点按 ----
+//   手指进来先是待判：不动满 0.45s → 长按 B；移动超 8pt → 摇杆（游戏模式）或透传拖动（菜单模式）；抬手 → 点按。
+//   点按在游戏模式立即发 A（不延迟），菜单模式等 0.15s 看第二指（否则双指轻点会先点中菜单项）。
+//   双指对：两指落指间隔 <0.3s、均未移动、均未长按；都抬且抬指间隔 <0.3s → 切模式；任一指移动超 8pt 或一指先抬后另一指 0.3s 没抬 → 解散。
+- (void)gestureReset {   // 手势槽 / 定时器 / 双指对 / 上次点按全清（模式 _gestureMenu 不动：只是手指掉了，不是玩家要切模式）
+    [_gestureTimer invalidate]; _gestureTimer = nil; _gestureTimerDue = 0;
+    memset(_gestureSlots, 0, sizeof _gestureSlots); [_gestureMap removeAllObjects];
+    _gesturePairA = _gesturePairB = -1; _gestureLastTapAt = 0;
+}
+- (void)gestureUpdateDot {
+    if (!_gestureDot) return;
+    _gestureDot.hidden = !_gesture || _editing;
+    _gestureDot.backgroundColor = _gestureMenu ? [UIColor colorWithRed:0.4 green:0.9 blue:0.5 alpha:0.85] : [UIColor colorWithWhite:1 alpha:0.45];
+}
+- (void)gestureShowHintOnce {   // 首次进手势触控弹一次 3 秒提示（dprompt notice），以后不再弹
+    NSUserDefaults *u = NSUserDefaults.standardUserDefaults;
+    if ([u boolForKey:@"S2AVPadGestureHintShown"]) return;
+    [u setBool:YES forKey:@"S2AVPadGestureHintShown"];
+    if (s2a_dprompt_notice) s2a_dprompt_notice(S2AL(@"vpad.layout.gesture"), S2AL(@"vpad.layout.gesture.note"), 1, 3);   // 晚 1 秒弹（进局时横幅可能还没就绪，见 dprompt.m：没就绪就直接丢弃）
+}
+- (nullable UITouch *)gestureTouchForSlot:(int)slot {
+    for (UITouch *t in _gestureMap.keyEnumerator) if ([[_gestureMap objectForKey:t] intValue] == slot) return t;
+    return nil;
+}
+- (int)gestureAllocSlot:(UITouch *)t at:(CGPoint)p {
+    for (int i = 0; i < 16; i++) if (!_gestureSlots[i].active) {
+        _gestureSlots[i] = (S2AGestureTouch){ .active = YES, .role = kGesturePending, .side = -1, .down = p, .last = p, .downAt = t.timestamp, .lastAt = t.timestamp };
+        [_gestureMap setObject:@(i) forKey:t];
+        return i;
+    }
+    return -1;
+}
+- (void)gesturePulse:(uint32_t)bit {
+    // 先发一拍「按着」再发松开：pad.c 的短按锁存把这次按下留到 HID 下一次读取，和 end: 的摇杆点按同一条路
+    _stickPress |= bit; [self publish]; _stickPress &= ~bit; [self publish];
+}
+- (void)gestureTryPair:(int)i {
+    if (_gesturePairA >= 0) return;   // 已有一对双指在等，不再组第二对
+    S2AGestureTouch *me = &_gestureSlots[i]; if (!me->active || me->role != kGesturePending || me->longPressed) return;
+    for (int j = 0; j < 16; j++) { if (j == i) continue; S2AGestureTouch *o = &_gestureSlots[j];
+        if (!o->active || o->role != kGesturePending || o->longPressed || o->maxMove > kGestureSlop) continue;
+        double gap = o->lifted ? me->downAt - o->upAt : me->downAt - o->downAt;
+        if (gap < 0 || gap >= kGesturePairSeconds) continue;
+        me->role = o->role = kGesturePair; _gesturePairA = i; _gesturePairB = j; return;
+    }
+}
+- (void)gestureDissolvePair {
+    int a = _gesturePairA, b = _gesturePairB; if (a < 0 && b < 0) return;
+    _gesturePairA = _gesturePairB = -1;
+    for (int k = 0; k < 2; k++) { int i = k ? b : a; if (i < 0 || i >= 16) continue; S2AGestureTouch *s = &_gestureSlots[i];
+        if (!s->active || s->role != kGesturePair) continue;
+        if (s->lifted) { s->active = NO; UITouch *t = [self gestureTouchForSlot:i]; if (t) [_gestureMap removeObjectForKey:t]; }
+        else { s->role = kGesturePending; s->down = s->last; s->downAt = s->lastAt; s->maxMove = 0; s->longPressed = NO; }   // 还按着：回到待判，按下点/时刻重算（pair 期间的静止不算长按）
+    }
+    [self gestureArmTimer];
+}
+- (void)gestureArmTimer {   // 长按 0.45s / 菜单点按 0.15s / 双指对解散 0.3s / 游戏点按留槽 0.3s 四者取最早到期（写法同 armHoldLock）
+    double due = 0;
+    for (int i = 0; i < 16; i++) { S2AGestureTouch *s = &_gestureSlots[i]; if (!s->active) continue;
+        double d = 0;
+        if (s->role == kGesturePending && !s->lifted && !s->longPressed && s->maxMove <= kGestureSlop)
+            d = s->downAt + (_gestureMenu ? kGestureMenuTapSeconds : kGestureLongPressSeconds);
+        else if (s->role == kGesturePending && s->lifted && _gestureMenu)
+            d = s->upAt + kGestureMenuTapSeconds;   // 菜单点按：抬手后等 0.15s 看第二指
+        else if (s->role == kGesturePending && s->lifted && !_gestureMenu)
+            d = s->upAt + kGesturePairSeconds;   // 游戏点按抬手后留 0.3s 给双指对（A 已发过）
+        else if (s->role == kGesturePair && s->lifted)
+            d = s->upAt + kGesturePairSeconds;   // 双指对一指先抬：0.3s 后解散
+        if (d > 0 && (due == 0 || d < due)) due = d;
+    }
+    if (due == _gestureTimerDue) return;
+    [_gestureTimer invalidate]; _gestureTimer = nil; _gestureTimerDue = due;
+    if (due <= 0) return;
+    __weak S2AVPadView *weakSelf = self;
+    _gestureTimer = [NSTimer scheduledTimerWithTimeInterval:MAX(0, due - CACurrentMediaTime()) repeats:NO block:^(NSTimer *t) { (void)t;
+        S2AVPadView *view = weakSelf; if (!view) return;
+        view->_gestureTimer = nil; view->_gestureTimerDue = 0; [view gestureTimerFired]; }];
+}
+- (void)gestureTimerFired {
+    double now = CACurrentMediaTime();
+    for (int i = 0; i < 16; i++) {
+        S2AGestureTouch *s = &_gestureSlots[i]; if (!s->active) continue;
+        UITouch *t = nil;
+        if (s->role == kGesturePending && !s->lifted && !_gestureMenu && !s->longPressed && s->maxMove <= kGestureSlop && now >= s->downAt + kGestureLongPressSeconds) {
+            s->longPressed = YES;   // 长按 0.45s = B（按住保持，抬指松开；触发后抬手不再补 A）
+            t = [self gestureTouchForSlot:i]; if (t) [_held setObject:@(B_B) forKey:t];
+            [self publish];
+        } else if (s->role == kGesturePending && !s->lifted && _gestureMenu && now >= s->downAt + kGestureMenuTapSeconds) {
+            s->role = kGestureGame;   // 菜单里按住 0.15s 不动 = 按下：开始透传（再拖就是拖动整理）
+            t = [self gestureTouchForSlot:i]; if (t) [self beginSlot:t at:s->down];
+        } else if (s->role == kGesturePending && s->lifted && _gestureMenu && now >= s->upAt + kGestureMenuTapSeconds) {
+            t = [self gestureTouchForSlot:i];   // 菜单点按：0.15s 内没来第二指，透传一次点按（Start→End，靠短按锁存）
+            if (t) { [self beginSlot:t at:s->down]; [self endSlot:t]; }
+            s->active = NO; if (t) [_gestureMap removeObjectForKey:t];
+        } else if (s->role == kGesturePending && s->lifted && !_gestureMenu && now >= s->upAt + kGesturePairSeconds) {
+            s->active = NO; t = [self gestureTouchForSlot:i]; if (t) [_gestureMap removeObjectForKey:t];   // 游戏点按的双指对窗口过了，清槽
+        } else if (s->role == kGesturePair && s->lifted && now >= s->upAt + kGesturePairSeconds) {
+            [self gestureDissolvePair];   // 双指对里一指先抬、另一指 0.3s 还没抬：不是双指轻点，解散
+        }
+    }
+    [self gestureArmTimer];
+}
+- (void)gestureToggleMode {
+    // 双指轻点只翻模式，不动选择记录（下次进游戏仍按存下的方案进游戏模式）；切模式时松开所有手势输入
+    for (UITouch *t in [_gestureMap keyEnumerator]) { NSNumber *n = [_gestureMap objectForKey:t]; if (!n) continue; S2AGestureTouch *s = &_gestureSlots[n.intValue];
+        if (s->role == kGestureGame) [self endSlot:t];
+        if (s->role == kGestureStick) { _stick[s->side] = nil; _ax[2 * s->side] = _ax[2 * s->side + 1] = 0; [self restStick:s->side]; }
+        [_held removeObjectForKey:t]; }
+    [_gestureTimer invalidate]; _gestureTimer = nil; _gestureTimerDue = 0;
+    memset(_gestureSlots, 0, sizeof _gestureSlots); [_gestureMap removeAllObjects];
+    _gesturePairA = _gesturePairB = -1; _gestureLastTapAt = 0;
+    _gestureMenu = !_gestureMenu;
+    [self gestureUpdateDot]; [self publish];
+    LOG("手势触控：双指轻点切到%s", _gestureMenu ? "菜单模式（点按透传给游戏触屏）" : "游戏模式（拖动是摇杆、点按是 A）");
+}
+- (void)gestureDown:(UITouch *)t at:(CGPoint)p {
+    if (_split) {   // 分屏下手势退化为 Tap 式透传（与 nxnative Duo 回退同款）；分屏缝里的触点不进游戏
+        if (!CGRectContainsPoint(_safeRect, p) || CGRectContainsPoint(_division, p)) return;
+        [self beginSlot:t at:p]; return;
+    }
+    int i = [self gestureAllocSlot:t at:p]; if (i < 0) return;
+    [self gestureTryPair:i];
+    [self gestureArmTimer];
+}
+- (void)gestureMoved:(UITouch *)t at:(CGPoint)p {
+    NSNumber *n = [_gestureMap objectForKey:t]; if (!n) return;
+    int i = n.intValue; S2AGestureTouch *s = &_gestureSlots[i]; if (!s->active || s->lifted) return;
+    s->last = p; s->lastAt = t.timestamp; s->maxMove = MAX(s->maxMove, hypot(p.x - s->down.x, p.y - s->down.y));
+    if (s->role == kGesturePair && s->maxMove > kGestureSlop) {   // 双指对里一指拖动：解散，拖动那指接着按待判走（可能成摇杆）
+        [self gestureDissolvePair];
+        if (!s->active || s->role != kGesturePending) return;
+    } else if (s->role == kGesturePair) return;
+    if (s->role == kGestureStick) { [self moveStick:s->side to:p]; [self publish]; return; }
+    if (s->role == kGestureGame) { [self moveSlot:t at:p]; return; }
+    if (s->role == kGestureDead) return;
+    if (s->maxMove <= kGestureSlop) return;   // 还在 8pt 内：继续等（长按 / 点按）
+    if (_gestureMenu) { s->role = kGestureGame; [self beginSlot:t at:s->down]; [self moveSlot:t at:p]; return; }   // 菜单模式拖动 = 透传拖动（整理背包、作画）
+    // 游戏模式：按左右半屏起浮动摇杆（复用默认布局的激活区与半径 60pt；圈和摇杆头不画，moveStick 照样写 _ax）
+    int side = CGRectContainsPoint(_activation[0], p) ? 0 : CGRectContainsPoint(_activation[1], p) ? 1 : -1;
+    if (side < 0) side = p.x < CGRectGetMidX(_safeRect) ? 0 : 1;
+    if (_stick[side]) { s->role = kGestureDead; return; }   // 同侧已有摇杆：这根手指不再认领（抬手也不发 A）
+    _stick[side] = t; _c[side] = s->down; _downAt[side] = t.timestamp; _maxMove[side] = 0;
+    [_held setObject:@(-1 - side) forKey:t];
+    s->role = kGestureStick; s->side = side;
+    [self moveStick:side to:p]; [self publish];
+}
+- (void)gestureEndOne:(UITouch *)t {
+    NSNumber *n = [_gestureMap objectForKey:t]; if (!n) return;
+    int i = n.intValue; S2AGestureTouch *s = &_gestureSlots[i]; if (!s->active) { [_gestureMap removeObjectForKey:t]; return; }
+    s->lifted = YES; s->up = [t locationInView:self]; s->upAt = t.timestamp;
+    if (s->role == kGestureStick) {
+        int side = s->side;
+        CGFloat dx = s->up.x - s->down.x, dy = s->up.y - s->down.y; double dt = MAX(s->upAt - s->downAt, 1e-3);
+        BOOL swipeUp = side == 1 && dy <= -kGestureSwipeUpDistance && fabs(dx) <= 0.5 * fabs(dy) && hypot(dx, dy) / dt >= kGestureSwipeUpSpeed;
+        _stick[side] = nil; _ax[2 * side] = _ax[2 * side + 1] = 0; [_held removeObjectForKey:t];
+        [self restStick:side]; _lastUp[side] = t.timestamp; _lastUpAt[side] = s->up;
+        [self publish];
+        if (swipeUp) [self gesturePulse:1u << B_X];   // 右半屏上滑 = 背包 X（备用，与双击二选一，默认双击；抬手时才判，拖动中视角已实时转动）
+        s->active = NO; [_gestureMap removeObjectForKey:t]; return;
+    }
+    if (s->role == kGestureGame) { [self endSlot:t]; s->active = NO; [_gestureMap removeObjectForKey:t]; return; }
+    if (s->role == kGestureDead) { s->active = NO; [_gestureMap removeObjectForKey:t]; return; }
+    if (s->role == kGesturePair) {
+        int other = _gesturePairA == i ? _gesturePairB : _gesturePairA;
+        if (other >= 0 && other < 16 && _gestureSlots[other].active && _gestureSlots[other].lifted &&
+            fabs(s->upAt - _gestureSlots[other].upAt) < kGesturePairSeconds) {
+            _gesturePairA = _gesturePairB = -1;
+            s->active = NO; [_gestureMap removeObjectForKey:t];
+            _gestureSlots[other].active = NO; UITouch *ot = [self gestureTouchForSlot:other]; if (ot) [_gestureMap removeObjectForKey:ot];
+            [self gestureToggleMode]; return;
+        }
+        [self gestureArmTimer]; return;   // 等另一指抬（0.3s 后定时器解散）
+    }
+    if (s->longPressed) { [_held removeObjectForKey:t]; [self publish]; s->active = NO; [_gestureMap removeObjectForKey:t]; return; }   // 长按 B：抬手松开，不补 A
+    if (_gestureMenu) { [self gestureArmTimer]; return; }   // 菜单点按：0.15s 后没来第二指再透传（等第二指）
+    if (s->maxMove > kGestureSlop) { s->active = NO; [_gestureMap removeObjectForKey:t]; return; }   // 已拖过 8pt 又没成杆（同侧被占）：不发 A
+    // 点按 = A；双击 = X：第一下立即发 A（钓鱼咬钩不能等 0.3s），第二下 0.3s 内到才发 X 并抑制第二下的 A——双击开背包前多一次 A（与 nxnative 同款取舍）
+    if (t.timestamp - _gestureLastTapAt < kGestureDoubleTapSeconds && hypot(s->up.x - _gestureLastTapPoint.x, s->up.y - _gestureLastTapPoint.y) < kGestureDoubleTapDistance) {
+        _gestureLastTapAt = 0; [self gesturePulse:1u << B_X];
+    } else {
+        _gestureLastTapAt = t.timestamp; _gestureLastTapPoint = s->up; [self gesturePulse:1u << B_A];
+    }
+    [self gestureArmTimer];   // 槽留 0.3s 给双指对（A 已发过；窗口过后定时器清槽）
+}
 - (void)touchesBegan:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e {
     if (atomic_load(&_screenLocked)) return;
     if (_editing) {
@@ -1651,12 +1887,13 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
         }
         return;
     }
-    if (_settingsOpen || (!_inputEnabled && !_touchOnly)) return;
+    if (_settingsOpen || (!_inputEnabled && !_touchOnly && !_gesture)) return;
     [self wake];
     for (UITouch *t in ts) {
         if (t.type == UITouchTypeIndirectPointer && !(e.buttonMask & UIEventButtonMaskPrimary)) continue;   // 触控板 / 鼠标右键、中键：不当手指（照鼠标映射走 mouse.m）
         CGPoint p = [t locationInView:self];
         if (_touchOnly) { [self beginSlot:t at:p]; continue; }   // 纯触屏：没有按键也没有摇杆，这一下直接进游戏
+        if (_gesture) { [self gestureDown:t at:p]; continue; }   // 手势触控：落指先过手势状态机（分屏下退化为 Tap 式透传）
         if (_split && (!CGRectContainsPoint(_safeRect,p) || CGRectContainsPoint(_division,p))) continue;
         int dirs = [_layout dpadDirectionsAt:p safeRect:_safeRect];   // 2D：十字键圆区内按方向记（含斜角），优先于单个方向键
         if (dirs >= 0) { [_held setObject:@(kDpadHeld + dirs) forKey:t]; continue; }
@@ -1686,6 +1923,7 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
     for (UITouch *t in ts) {
         CGPoint p = [t locationInView:self];
         if (_touchOnly) { [self moveSlot:t at:p]; continue; }
+        if (_gesture) { if (_split) { [self moveSlot:t at:p]; continue; } [self gestureMoved:t at:p]; continue; }
         NSNumber *n = [_held objectForKey:t]; if (!n) continue;
         if (n.intValue < 0) { [self moveStick:-1 - n.intValue to:p]; continue; }
         if (n.intValue >= kDpadHeld) { int dirs = [_layout dpadDirectionsAt:p safeRect:_safeRect]; if (dirs >= 0) [_held setObject:@(kDpadHeld + dirs) forKey:t]; continue; }   // 滑出圆区保持最后的方向（同实体十字键按着滑）
@@ -1705,6 +1943,7 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
     uint32_t tap = 0;
     for (UITouch *t in ts) {
         if (_touchOnly) { [self endSlot:t]; continue; }
+        if (_gesture) { if (_split) { [self endSlot:t]; continue; } [self gestureEndOne:t]; continue; }   // 手势触控：抬手判定在手势状态机里（点按 A / 长按 B / 双击 X / 双指切模式）
         NSNumber *n = [_held objectForKey:t]; if (!n) continue; [_held removeObjectForKey:t];
         if (n.intValue < 0) { int side = -1 - n.intValue; uint32_t bit = 1u << (side ? B_RS : B_LS);
             // 点按不拖 = 按一下摇杆（双击第二下按住时已经按着，不再补一下）
