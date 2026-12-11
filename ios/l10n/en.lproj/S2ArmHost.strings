@@ -201,8 +201,8 @@
 "vpad.layout.problem.visibility" = "Idle opacity setting is corrupted; temporarily using 25%. Adjust it again to fix; the original record is kept.";
 "vpad.layout.touch" = "Touch only";
 "vpad.layout.touch.note" = "Hides the on-screen buttons";
-"vpad.layout.gesture" = "Gesture controls";
-"vpad.layout.gesture.note" = "No on-screen buttons; drag to push the sticks, tap for A";
+"vpad.layout.buttonsLayout" = "Button controls";
+"vpad.layout.buttonsLayout.note" = "Left stick + A / Y + tool ring + backpack / phone / cancel";
 "vpad.layouts.buttons.note" = "Shows the on-screen buttons";
 "vpad.layouts.copyName" = "%@ Copy";
 "vpad.layouts.edit" = "Edit buttons (position, size, opacity, color)";
@@ -230,7 +230,9 @@
 "vpad.layouts.stickFixed.note" = "Sticks stay on screen; drag them into place in Edit buttons. Off = the stick centers where your finger lands. This game only.";
 "vpad.layouts.title" = "Touch layout";
 "vpad.layouts.touch.note" = "For games with their own touch controls. The on-screen buttons turn off; hold four fingers for 1.5 s to switch back.";
-"vpad.layouts.gesture.note" = "No on-screen buttons: drag left half to walk, right half to look around; tap = A, hold = B, double-tap = backpack, two-finger tap switches to menu mode. Hold four fingers for 1.5 s to switch back.";
+"vpad.layouts.buttonsLayout.note" = "Fixed left stick at the bottom left to walk, swipe the right half to look around. A interacts, Y picks up, D-pad up opens the tool ring, X backpack, ZL phone, B cancel. Opening a menu with X / ZL / up switches to touch input automatically; B returns to the game. No long-press, double-tap or two-finger gestures.";
+"vpad.buttons.touchMode" = "Touch mode";
+"vpad.buttons.pickupAll" = "Pick up all";
 "vpad.menu.editDisabled" = "No buttons to edit in touch-only mode";
 "vpad.menu.hideKeys" = "Hide Buttons";
 "vpad.menu.showKeys" = "Show Buttons";

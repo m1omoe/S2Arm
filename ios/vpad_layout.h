@@ -7,9 +7,14 @@ NS_ASSUME_NONNULL_BEGIN
 // 所有手指直接写进 Hid.Touchscreen（游戏自带的触屏 UI），两者在列表里并列。
 extern NSString *const S2AVPadLayoutDefaultIdentifier;
 extern NSString *const S2AVPadLayoutTouchIdentifier;
-// "gesture"（隐形手势纯触控）：同样不画任何虚拟按键，但手指不进 Hid.Touchscreen——先过 vpad.m 的手势状态机：
-//   游戏模式拖动推左右摇杆、点按 = A、长按 0.45s = B、双击 / 右半屏上滑 = X；双指轻点切菜单模式，菜单模式手指透传给 Hid.Touchscreen。
-//   没有可编辑的几何，同样不落文件、只记在选择记录里；菜单自动切换做不了（前端读不到菜单状态），只做手动双指切换。
+// "buttons"（星布谷地按钮版，2026-12-11 用户定：直接抄星布谷地，不要长按短按区分）：
+//   看得见的按钮分工——左下固定摇杆、右下大动作按钮 A、独立拾取 Y、工具环（十字键↑）+ 左右切工具、
+//   背包 X、手机 ZL、表情 ZR、取消 B、设置 ＋；右半屏滑动转视角。几何按当前安全区现算（buttonsForSafeRect:），
+//   不落文件、只记在选择记录里；菜单切换在 vpad.m（点 X / ZL / ↑ 进菜单时自动切触屏透传，点 B 回游戏）。
+extern NSString *const S2AVPadLayoutButtonsIdentifier;
+// "gesture"（旧隐形手势版，已作废）：长按 = B、双击 = 背包、双指切模式、零按键画面全部删除。
+//   只留作旧选择记录的别名：selectIdentifier / lastKeysIdentifier 见到 gesture 按 buttons 处理，
+//   已选过 gesture 的玩家直接进新按钮版，不用重选；手势状态机已从 vpad.m 删除。
 extern NSString *const S2AVPadLayoutGestureIdentifier;
 // "2d"（#268，11-09 维护者定稿 cmdr/assets/268_vpad_2d_对比_1109.png）：横版 / 像素游戏用。十字键放大到左拇指落点、可按斜角，ABXY 放大，
 //   没有摇杆和 L3 / R3（左半屏不再抢触点）；同 default 按安全区现算，不对应磁盘文件
@@ -32,6 +37,11 @@ CGFloat S2AVPadKeyOpacity(CGFloat idle, BOOL active);
 + (instancetype)defaultForSafeRect:(CGRect)rect;
 + (instancetype)defaultForSafeRect:(CGRect)rect split:(BOOL)split;
 + (instancetype)twoDForSafeRect:(CGRect)rect;
+// 星布谷地按钮版几何（§5.1，横屏 iPhone 15 Pro Max 设计提案）：位置按安全区比例、尺寸按点；
+//   A 84pt（最大，右手拇指主键）、Y 64pt（A 左上方 45°、间距 100pt）、工具环 ↑ 64pt（右侧边缘中部）、
+//   ←/→ 48pt（工具环下方一排）、X / ZL 56pt（右上）、ZR 48pt、取消 B 56pt、设置 ＋ 48pt（左上）。
+//   左右摇杆激活区与默认布局相同（左半屏 / 右半屏、半径 60pt）；右摇杆只做滑动视角，不画固定圈。
++ (instancetype)buttonsForSafeRect:(CGRect)rect;
 // 八方向十字键（没有摇杆的布局，即 2D 和从它改出来的）：触点落在十字键圆区内 → 方向位（上 1 / 下 2 / 左 4 / 右 8，斜角两位），
 //   圆区外或有摇杆的布局 → -1。圆心 = 四个方向键中心的平均，半径 = 最远方向键中心 + 半个键宽；正中心一小圈（半径 0.2）不算方向
 - (int)dpadDirectionsAt:(CGPoint)p safeRect:(CGRect)rect;

@@ -54,12 +54,12 @@
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return section == 0 ? _layouts.count + 4 : section == 1 ? 5 : section == 2 ? 5 : section == 3 ? 5 : _store.diagnostics.count;
 }
-// 0 = 默认布局，1 = 触屏直通，2 = 2D 布局（#268），3 = 手势触控，之后是用户布局（内置四项没有对应文件，所以固定占前四行）
+// 0 = 默认布局，1 = 触屏直通，2 = 2D 布局（#268），3 = 按钮版（星布谷地抄法），之后是用户布局（内置四项没有对应文件，所以固定占前四行）
 - (NSString *)identifierAtRow:(NSInteger)row {
     if (row == 0) return S2AVPadLayoutDefaultIdentifier;
     if (row == 1) return S2AVPadLayoutTouchIdentifier;
     if (row == 2) return S2AVPadLayout2DIdentifier;
-    if (row == 3) return S2AVPadLayoutGestureIdentifier;
+    if (row == 3) return S2AVPadLayoutButtonsIdentifier;
     return _layouts[row - 4].identifier;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -76,10 +76,12 @@
     if (indexPath.section == 0) {
         NSString *identifier = [self identifierAtRow:indexPath.row];
         S2AVPadLayout *layout = indexPath.row >= 4 ? _layouts[indexPath.row - 4] : nil;
-        cell.textLabel.text = layout ? layout.displayName : indexPath.row == 0 ? S2AL(@"vpad.layout.buttons") : indexPath.row == 1 ? S2AL(@"vpad.layout.touch") : indexPath.row == 2 ? S2AL(@"vpad.layout.2d") : S2AL(@"vpad.layout.gesture");
+        cell.textLabel.text = layout ? layout.displayName : indexPath.row == 0 ? S2AL(@"vpad.layout.buttons") : indexPath.row == 1 ? S2AL(@"vpad.layout.touch") : indexPath.row == 2 ? S2AL(@"vpad.layout.2d") : S2AL(@"vpad.layout.buttonsLayout");
         cell.detailTextLabel.text = layout ? layout.identifier : indexPath.row == 0 ?
-            S2AL(@"vpad.layouts.buttons.note") : indexPath.row == 1 ? S2AL(@"vpad.layouts.touch.note") : indexPath.row == 2 ? S2AL(@"vpad.layout.2d.note") : S2AL(@"vpad.layouts.gesture.note");   // 审计 P1-5：原文「推荐连接手柄时使用」把该选的场景说反了
-        cell.accessoryType = [_store.selectedIdentifier isEqualToString:identifier] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+            S2AL(@"vpad.layouts.buttons.note") : indexPath.row == 1 ? S2AL(@"vpad.layouts.touch.note") : indexPath.row == 2 ? S2AL(@"vpad.layout.2d.note") : S2AL(@"vpad.layouts.buttonsLayout.note");   // 审计 P1-5：原文「推荐连接手柄时使用」把该选的场景说反了
+        // 旧手势版已作废：选择记录里仍是 gesture 的玩家，勾选落在按钮版这一行（selectIdentifier 见到 gesture 也按 buttons 存）
+        NSString *selected = [_store.selectedIdentifier isEqualToString:S2AVPadLayoutGestureIdentifier] ? S2AVPadLayoutButtonsIdentifier : _store.selectedIdentifier;
+        cell.accessoryType = [selected isEqualToString:identifier] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
         cell.accessibilityIdentifier = [@"vpad.layout." stringByAppendingString:identifier];
     } else if (indexPath.section == 1) {
         cell.textLabel.text = @[S2AL(@"vpad.layouts.edit"), S2AL(@"vpad.layouts.import"), S2AL(@"vpad.layouts.saveAs"), S2AL(@"vpad.layouts.export"), S2AL(@"vpad.layouts.reset")][indexPath.row];

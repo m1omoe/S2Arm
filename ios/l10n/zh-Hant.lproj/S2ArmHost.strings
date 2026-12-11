@@ -170,8 +170,8 @@
 "vpad.layout.problem.visibility" = "閒置透明度設定已損毀，暫時使用 25%；重新調整即可修復，原紀錄會保留";
 "vpad.layout.touch" = "僅觸控操作";
 "vpad.layout.touch.note" = "不顯示虛擬按鍵";
-"vpad.layout.gesture" = "手勢觸控";
-"vpad.layout.gesture.note" = "不顯示虛擬按鍵，拖動是搖桿、點按是 A";
+"vpad.layout.buttonsLayout" = "按鈕版";
+"vpad.layout.buttonsLayout.note" = "左搖桿 + A / Y + 工具環 + 背包 / 手機 / 取消";
 "vpad.layouts.buttons.note" = "顯示虛擬按鍵";
 "vpad.layouts.copyName" = "%@ 副本";
 "vpad.layouts.edit" = "編輯按鍵（位置、大小、透明度、配色）";
@@ -199,7 +199,9 @@
 "vpad.layouts.stickFixed.note" = "搖桿常駐在螢幕上，位置可在「編輯按鍵」裡拖動；關閉時以手指按下的位置為中心。只對這款遊戲生效";
 "vpad.layouts.title" = "觸控配置";
 "vpad.layouts.touch.note" = "遊戲本身用觸控操作時選這項；虛擬按鍵會關閉，四指長按 1.5 秒可切換回來";
-"vpad.layouts.gesture.note" = "不顯示虛擬按鍵：左半屏拖動走路、右半屏拖動轉視角，點按是 A、長按是 B、雙擊開背包，雙指輕點切菜單模式。四指長按 1.5 秒切回。";
+"vpad.layouts.buttonsLayout.note" = "左下固定搖桿走路、右半屏滑動轉視角；A 互動、Y 拾取、十字鍵↑開工具環、X 背包、ZL 手機、B 取消。點 X / ZL / ↑ 進選單時自動切觸屏，點 B 回遊戲。沒有長按、雙擊、雙指手勢。";
+"vpad.buttons.touchMode" = "點觸模式";
+"vpad.buttons.pickupAll" = "拾取全部";
 "vpad.menu.editDisabled" = "僅觸控操作時沒有按鍵可編輯";
 "vpad.menu.hideKeys" = "隱藏按鍵";
 "vpad.menu.showKeys" = "顯示按鍵";

@@ -6,7 +6,9 @@ NSString *const S2AVPadLayoutDefaultIdentifier = @"default";
 NSString *const S2AVPadLayoutMineIdentifier = @"mine";
 // 纯触屏：没有虚拟按键，也就没有可编辑的几何，因此不落文件、只记在选择记录里。
 NSString *const S2AVPadLayoutTouchIdentifier = @"touch";
-// 隐形手势：同样没有虚拟按键、没有可编辑的几何（判定在 vpad.m 手势状态机里），不落文件、只记在选择记录里。
+// 星布谷地按钮版：看得见的按钮分工（左摇杆 + A / Y + 工具环 + 背包 / 手机 / 取消），不落文件、只记在选择记录里。
+NSString *const S2AVPadLayoutButtonsIdentifier = @"buttons";
+// 隐形手势：已作废（长按 = B、双击 = 背包、双指切模式、零按键画面全部删除），只留作旧选择记录的别名。
 NSString *const S2AVPadLayoutGestureIdentifier = @"gesture";
 NSString *const S2AVPadLayout2DIdentifier = @"2d";
 
@@ -116,12 +118,12 @@ static CGRect normalized_rect(NSDictionary *value) {
     return layout;
 }
 + (BOOL)isBuiltinIdentifier:(NSString *)identifier {
-    return [identifier isEqualToString:S2AVPadLayoutDefaultIdentifier] || [identifier isEqualToString:S2AVPadLayoutTouchIdentifier] || [identifier isEqualToString:S2AVPadLayout2DIdentifier] || [identifier isEqualToString:S2AVPadLayoutGestureIdentifier];
+    return [identifier isEqualToString:S2AVPadLayoutDefaultIdentifier] || [identifier isEqualToString:S2AVPadLayoutTouchIdentifier] || [identifier isEqualToString:S2AVPadLayout2DIdentifier] || [identifier isEqualToString:S2AVPadLayoutButtonsIdentifier] || [identifier isEqualToString:S2AVPadLayoutGestureIdentifier];
 }
 - (NSString *)displayName {
     if ([_identifier isEqualToString:S2AVPadLayoutDefaultIdentifier]) return S2AL(@"vpad.layout.default");
     if ([_identifier isEqualToString:S2AVPadLayout2DIdentifier]) return S2AL(@"vpad.layout.2d");
-    if ([_identifier isEqualToString:S2AVPadLayoutGestureIdentifier]) return S2AL(@"vpad.layout.gesture");
+    if ([_identifier isEqualToString:S2AVPadLayoutButtonsIdentifier] || [_identifier isEqualToString:S2AVPadLayoutGestureIdentifier]) return S2AL(@"vpad.layout.buttonsLayout");
     if ([_identifier isEqualToString:S2AVPadLayoutMineIdentifier]) return S2AL(@"vpad.layout.mine");
     return _name;
 }
@@ -184,6 +186,34 @@ static CGRect normalized_rect(NSDictionary *value) {
     NSDictionary *doc = @{@"schemaVersion": @1, @"id": S2AVPadLayout2DIdentifier, @"name": S2AL(@"vpad.layout.2d"), @"buttons": buttons, @"sticks": @[]};
     S2AVPadLayout *layout = [self new]; layout->_document = doc; layout->_identifier = S2AVPadLayout2DIdentifier; layout->_name = doc[@"name"];
     layout->_buttons = buttons; layout->_sticks = @[]; return layout;
+}
++ (instancetype)buttonsForSafeRect:(CGRect)rect {
+    CGFloat w = MAX(rect.size.width, 1), h = MAX(rect.size.height, 1), unit = MIN(w, h);
+    // 星布谷地按钮版（§5.1 设计提案，iPhone 横屏 832×419 安全区验算）：A 84pt 右下主键、Y 64pt 在 A 左上方 45° 间距 100pt；
+    //   工具环 ↑ 64pt 在右侧边缘中部偏上，←/→ 48pt 在它下方一排；X / ZL 56pt、ZR 48pt 在右上，取消 B 56pt 在 X 下方；
+    //   设置 ＋ 48pt 在左上；L / R 沿用默认布局的肩键位置，MINUS / DOWN 沿用顶部中间位置（schema 要求 14 键，见 readData）。
+    //   spec 顺序即 keyAt 重叠时的优先顺序：A 在最前（与 Y 的热区重叠时先认 A）。
+    CGFloat ax = w - 90, ay = h - 90;
+    NSArray *spec = @[@[@"A", @(ax), @(ay), @84, @42], @[@"B", @(w - 40), @(110), @56, @28],
+        @[@"X", @(w - 40), @(40), @56, @28], @[@"Y", @(ax - 71), @(ay - 71), @64, @32],
+        @[@"UP", @(w - 40), @(0.42 * h), @64, @32], @[@"LEFT", @(w - 104), @(0.42 * h + 76), @48, @24],
+        @[@"RIGHT", @(w - 48), @(0.42 * h + 76), @48, @24], @[@"ZL", @(w - 110), @(40), @56, @28],
+        @[@"ZR", @(w - 180), @(40), @48, @24], @[@"PLUS", @(40), @(40), @48, @24],
+        @[@"MINUS", @(w / 2 - 52), @(22 - rect.origin.y), @30, @15], @[@"L", @(0.135 * w), @(0.358 * h), @58, @16],
+        @[@"R", @(0.865 * w), @(0.358 * h), @58, @16], @[@"DOWN", @(w / 2 + 52), @(22 - rect.origin.y), @30, @15]];
+    NSMutableArray *buttons = [NSMutableArray array];
+    for (NSArray *s in spec) {
+        CGFloat side = [s[3] doubleValue];
+        BOOL shoulder = [s[0] isEqualToString:@"ZL"] || [s[0] isEqualToString:@"ZR"] || [s[0] isEqualToString:@"L"] || [s[0] isEqualToString:@"R"];
+        CGFloat height = shoulder ? 32 : side;
+        [buttons addObject:@{@"id": s[0], @"x": @(MAX(0, MIN(1, [s[1] doubleValue] / w))), @"y": @(MAX(0, MIN(1, [s[2] doubleValue] / h))),
+            @"width": @(side / unit), @"height": @(height / unit), @"cornerRadius": @([s[4] doubleValue] / unit)}];
+    }
+    NSDictionary *doc = @{@"schemaVersion": @1, @"id": S2AVPadLayoutButtonsIdentifier, @"name": S2AL(@"vpad.layout.buttonsLayout"), @"buttons": buttons,
+        @"sticks": @[@{@"id": @"left", @"activation": @{@"x": @0, @"y": @0, @"width": @0.5, @"height": @1}, @"radius": @(60 / unit)},
+                     @{@"id": @"right", @"activation": @{@"x": @0.5, @"y": @0, @"width": @0.5, @"height": @1}, @"radius": @(60 / unit)}]};
+    S2AVPadLayout *layout = [self new]; layout->_document = doc; layout->_identifier = S2AVPadLayoutButtonsIdentifier; layout->_name = doc[@"name"];
+    layout->_buttons = buttons; layout->_sticks = doc[@"sticks"]; return layout;
 }
 - (int)dpadDirectionsAt:(CGPoint)p safeRect:(CGRect)rect {
     if (_sticks.count) return -1;
@@ -604,6 +634,8 @@ static BOOL key_style_valid(S2AVPadKeyStyle s) {
     return ok;
 }
 - (BOOL)selectIdentifier:(NSString *)identifier error:(NSError **)error {
+    // 旧隐形手势版已作废：已选过 gesture 的玩家直接进新按钮版，不用重选。
+    if ([identifier isEqualToString:S2AVPadLayoutGestureIdentifier]) identifier = S2AVPadLayoutButtonsIdentifier;
     if (_commonStore) _commonStore=[[S2AVPadLayoutStore alloc] initWithDirectory:_commonStore.directory settingsDirectory:_settingsDirectory];
     if (_commonStore && [identifier isEqualToString:S2AVPadLayoutTouchIdentifier]) return [self setTouchOnly:YES error:error]>=0;
     if (!identifier_ok(identifier)) return fail(error, @"F01.identity", S2AL(@"vpad.layout.err.id"));
@@ -659,6 +691,7 @@ static BOOL key_style_valid(S2AVPadKeyStyle s) {
     id value = data.length <= 4096 && data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
     NSString *identifier = fields(value, @[@"schemaVersion", @"id"]) && number(value[@"schemaVersion"], 1, 1) && identifier_ok(value[@"id"]) ? value[@"id"] : nil;
     if (!identifier || [identifier isEqualToString:S2AVPadLayoutTouchIdentifier]) return S2AVPadLayoutDefaultIdentifier;
+    if ([identifier isEqualToString:S2AVPadLayoutGestureIdentifier]) return S2AVPadLayoutButtonsIdentifier;   // 旧手势版已作废：切回时进新按钮版
     if (![S2AVPadLayout isBuiltinIdentifier:identifier] && ![self readIdentifier:identifier error:nil]) return S2AVPadLayoutDefaultIdentifier;
     return identifier;
 }

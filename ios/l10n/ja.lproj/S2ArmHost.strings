@@ -200,8 +200,8 @@
 "vpad.layout.problem.visibility" = "アイドル時の不透明度設定が壊れています。現在は 25% を使用しています。再設定することで修正できます。元のデータは保持されます。";
 "vpad.layout.touch" = "タッチのみ";
 "vpad.layout.touch.note" = "画面上のボタンを非表示にします";
-"vpad.layout.gesture" = "ジェスチャー操作";
-"vpad.layout.gesture.note" = "ボタンを表示せず、ドラッグがスティック、タップがA";
+"vpad.layout.buttonsLayout" = "ボタン操作";
+"vpad.layout.buttonsLayout.note" = "左スティック + A / Y + ツールリング + リュック / スマホ / キャンセル";
 "vpad.layouts.buttons.note" = "画面上のボタンを表示します";
 "vpad.layouts.copyName" = "%@ コピー";
 "vpad.layouts.edit" = "ボタンを編集（位置、サイズ、不透明度、カラー）";
@@ -229,7 +229,9 @@
 "vpad.layouts.stickFixed.note" = "スティックを常時表示し、「ボタンを編集」でドラッグして配置できます。オフにすると指を置いた位置が中心になります。このゲームのみ有効。";
 "vpad.layouts.title" = "タッチレイアウト";
 "vpad.layouts.touch.note" = "ゲーム独自のタッチ操作を使う場合に有効にします。画面上のボタンがオフになり、4本指で1.5秒長押しすると元に戻ります。";
-"vpad.layouts.gesture.note" = "ボタンを表示しません：左半分をドラッグして移動、右半分で視点移動。タップ＝A、長押し＝B、ダブルタップ＝リュック、2本指タップでメニューモードに切り替え。4本指で1.5秒長押しすると元に戻ります。";
+"vpad.layouts.buttonsLayout.note" = "左下の固定スティックで歩行、右半分をスワイプして視点移動。A で調べる、Y で拾う、十字キー↑でツールリング、X でリュック、ZL でスマホ、B でキャンセル。X / ZL / ↑ でメニューを開くと自動でタッチ操作に切り替わり、B でゲームに戻ります。長押し・ダブルタップ・2本指ジェスチャーはありません。";
+"vpad.buttons.touchMode" = "タッチモード";
+"vpad.buttons.pickupAll" = "すべて拾う";
 "vpad.menu.editDisabled" = "タッチ専用モードでは編集できるボタンがありません";
 "vpad.menu.hideKeys" = "ボタンを隠す";
 "vpad.menu.showKeys" = "ボタンを表示";
