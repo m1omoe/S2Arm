@@ -32,10 +32,11 @@ jobs:
         with:
           # make ios 带 S2A_CS=1 编服务层：.NET 版本单一来源与公开仓 CI 同一份 global.json（SDK 10.0.403）
           global-json-file: compat/tree/global.json
-      - name: bash 5 与 GNU Make 4
+      - name: bash 5 与 GNU Make 4、meson、ninja
         # 出壳脚本经 tools/gmake.sh 找 PATH 里的 gmake ≥ 4（系统 make 3.81 的 -j 会卡死）；与公开仓 CI 同样 brew 装 bash
+      # dav1d ios-arm64 要 meson + ninja（build-shell #3 在 services/dav1d/build.sh 挂了，报错让 brew install meson ninja），这里一起装
         run: |
-          brew install bash make
+          brew install bash make meson ninja
           echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
       - name: 选 Xcode 27（S2A_DEVELOPER_DIR 是 tools/toolchain.sh 的第一优先选择）
         run: |
