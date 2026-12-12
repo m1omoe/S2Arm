@@ -3,7 +3,7 @@
 //   ① 选 buttons：写盘 .selection.json、重开仍是 buttons、不走 touch 那条路（不建 .last_keys.json、不改选中为 touch）
 //   ② buttons 是内置方案：isBuiltinIdentifier 真、selectedLayout 返回 nil 且不报错（没有对应文件）；
 //      buttonsForSafeRect 几何（全屏 932×430 内缩 8pt 参考框 (8,8,916,414)，效果图 24 + 全屏贴边；断言用屏幕中心）：
-//      14 键齐全、A 树钮 92pt (870,368)、Y (742,306) / B (720,372) 各 46pt、转盘↑ 100pt (824,248)、
+//      14 键齐全、A 树钮 92pt (870,368)、Y (742,306) / B (720,372) 各 46pt、手套钮↑ 64pt (824,248)、
 //      X 背包 (896,36) / ZL 手机 (872,104) 各 56pt、ZR 笑脸药丸 58×24 (510,20)、
 //      PLUS (104,36) / L (330,20) / MINUS (365,20) / DOWN (575,20) / R (615,20) 顶行、LEFT (30,130) / RIGHT (30,190) 左缘、
 //      左右摇杆激活区各半屏且半径 56pt；任意两键不重叠（最紧 L–MINUS 5pt），每键完整在屏内
@@ -68,7 +68,7 @@ int main(void) { @autoreleasepool {
         && fabs(distAY - 142.3) < 3 && (ax - yx) > 0 && (ay - yy) > 0   // Y 在 A 左上方，间距约 142.3pt
         && fabs(yx - 742) < 2 && fabs(yy - 306) < 2 && fabs([y[@"width"] doubleValue] * unit - 46) < 1
         && fabs(ox + [b[@"x"] doubleValue] * w - 720) < 2 && fabs(oy + [b[@"y"] doubleValue] * h - 372) < 2 && fabs([b[@"width"] doubleValue] * unit - 46) < 1
-        && fabs(ox + [up[@"x"] doubleValue] * w - 824) < 2 && fabs(oy + [up[@"y"] doubleValue] * h - 248) < 2 && fabs([up[@"width"] doubleValue] * unit - 100) < 1   // 转盘 100pt（UP 键的画法）
+        && fabs(ox + [up[@"x"] doubleValue] * w - 824) < 2 && fabs(oy + [up[@"y"] doubleValue] * h - 248) < 2 && fabs([up[@"width"] doubleValue] * unit - 64) < 1   // 手套钮 64pt（UP 键的画法，中心同旧转盘）
         && fabs(ox + [x[@"x"] doubleValue] * w - 896) < 2 && fabs(oy + [x[@"y"] doubleValue] * h - 36) < 2 && fabs([x[@"width"] doubleValue] * unit - 56) < 1
         && fabs(ox + [zl[@"x"] doubleValue] * w - 872) < 2 && fabs(oy + [zl[@"y"] doubleValue] * h - 104) < 2 && fabs([zl[@"width"] doubleValue] * unit - 56) < 1
         && fabs(ox + [zr[@"x"] doubleValue] * w - 510) < 2 && fabs(oy + [zr[@"y"] doubleValue] * h - 20) < 2

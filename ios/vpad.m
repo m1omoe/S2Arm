@@ -10,15 +10,16 @@
 //   「触屏布局…」列表里的两个内置项二选一：默认布局 / 自定义方案 = 只显示虚拟按键，触摸全被这层吃掉，游戏收不到任何触点；
 //   「触屏直通」= 一个按键都不画、摇杆也不响应，所有手指直接进游戏，靠四指长按 1.5 s 的菜单切回来。
 //   两套方案互斥：按键方案不发触点（否则按 A / 推摇杆都会被游戏当成点按，误触），直通方案不发手柄。
-//   按钮版（内置方案 buttons，星布谷地抄法，2026-12-11 用户定）：看得见的按钮分工——左下固定摇杆、右下大动作按钮 A、
-//   独立拾取 Y、工具转盘（十字键↑ 的画法）+ 左右切工具、背包 X、手机 ZL、表情 ZR、取消 B、设置齿轮药丸；右半屏滑动转视角。
+//   按钮版（内置方案 buttons，星布谷地抄法，2026-12-11 用户定）：看得见的按钮分工——右下大动作按钮 A、
+//   独立拾取 Y、手套钮（十字键↑，点开游戏内工具环后直接触屏点选）、背包 X、手机 ZL、表情 ZR、取消 B、设置齿轮药丸；
+//   左半屏拖动移动（无固定摇杆圈，松手停）、右半屏滑动转视角。
 //   外观按效果图 24（2026-12-12 用户定，取代效果图 21 的实底）：深橄榄绿 #4A5A33 半透明五成（alpha 0.5）、
 //   米白 #EBE8D5 图标/字母全强度、无边框、缎面渐变 + 软阴影；A 树钮去圆底、只留树字形 + 投影；
-//   工具转盘半透明常显、不自动隐藏（2026-12-12 用户真机后改定「轮盘改成半透 不使用自动隐藏」，推翻同日早先的整盘不可见）。
+//   手套钮 64pt 半透明常显（2026-12-12 用户真机后定：六工具转盘没用，改单个图标钮；同日又定去掉固定移动摇杆）。
 //   可见键 6 个（A 树钮 92pt、B 46pt、X 背包 56pt、Y 46pt、ZL 手机 56pt、ZR 笑脸药丸 58×24），其余 8 键缺省隐藏（编辑页可恢复）。
-//   几何按全屏 bounds 内缩 8pt 贴边（iPhone 15 Pro Max 横屏 932×430，不再缩在安全区 814×410 里），转盘行为见 docs/触屏直通.md。
+//   几何按全屏 bounds 内缩 8pt 贴边（iPhone 15 Pro Max 横屏 932×430，不再缩在安全区 814×410 里），手套钮 / 左半屏拖动行为见 docs/触屏直通.md。
 //   没有长按 / 双击 / 双指手势（旧隐形手势版已删除），也没有菜单 / 游戏模式切换（2026-12-12 用户真机后定：
-//   自动切换成触控很烦，改无模式混合触控）：按钮、摇杆、转盘常活，落在控件上的手指只归控件；
+//   自动切换成触控很烦，改无模式混合触控）：按钮、手套钮常活，落在控件上的手指只归控件；
 //   落在控件外的手指直接透传给游戏触屏，背包 / 手机 / 对话 / 工具环里点物品不用先切模式。
 //   控件外点按与右半屏滑动视角靠 10pt 位移阈值分：没拖过阈值抬手 = 透传点按，右半屏拖过 = 转视角（见 touchesBegan）。
 //   「拾取全部」是独立小按钮，点一次发 6 次 Y（未真机验证）。
@@ -293,86 +294,55 @@ static _Atomic int g_user_chose = -1;   // 玩家手动选过方案：1 是、0 
 static NSString *const kTouchHintKey = @"S2AVPadTouchHintShown";
 void s2a_dprompt_notice(NSString *title, NSString *body, double delay, double seconds) __attribute__((weak_import));
 void s2a_dprompt_ask(NSString *title, NSString *body, NSString *accept, NSString *decline, double delay, double seconds, void (^cb)(BOOL)) __attribute__((weak_import));
-// 工具转盘（效果图 24 半透明版）：常显的圆形热区，沿边 6 段、中间一段，不自动隐藏。
-//   不是布局键（UP 键仍在 schema 里、缺省隐藏，转盘就是它的手感）：点中间发 ↑ 开游戏内工具环；
-//   点沿边按前端记的当前工具发 ←/→ 切过去（见 S2AVPadView 的 dialSegmentTapped:）。
-//   2026-12-12 用户先定整盘不可见、真机后改定「轮盘改成半透 不使用自动隐藏」：恢复绘制，
-//   填充与其它按钮同为橄榄绿 alpha 0.5（vp_buttons_fill），米白图标全强度；无模式切换，常显常可点。
-//   圆外不吃触摸（pointInside 只认圆内），角落的手指漏给下层（按键 / 摇杆 / 滑动视角）。
-//   区域编号：0～5 沿边（顺时针从顶），6 中间，-1 无。沿边段从顶起每 60° 一段。
+// 手套钮（2026-12-12 用户真机后定：六工具转盘没用，改单个图标钮）：64pt 圆钮，橄榄绿 alpha 0.5
+//   （vp_buttons_fill，与其它按钮同一档）、缎面渐变 + 软阴影、米白手套居中；点一下发 ↑ 开 / 关游戏内工具环，
+//   环里工具直接触屏点选（无模式混合触控的透传槽），不再有沿边切工具 / 工具追踪。
+//   不是布局键（UP 键仍在 schema 里、缺省隐藏，手套钮就是它的画法与手感，layoutSubviews 按 UP 键框中心摆位）；
+//   圆外不吃触摸（pointInside 只认圆内），角落的手指漏给下层待分流。滑出圆外抬手不触发，同普通按钮。
 static UIColor *vp_buttons_fill(void);
+static UIColor *vp_buttons_fill_pressed(void);
 static UIColor *vp_buttons_cream(void);
-static UIImage *vp_tool_image(NSInteger index);
 static UIImage *vp_glove_image(void);
-@interface S2AVPadDialView : UIView
-@property(nonatomic, copy) void (^onCenter)(void);
-@property(nonatomic, copy) void (^onSegment)(NSInteger);
+@interface S2AVPadGloveView : UIView
+@property(nonatomic, copy) void (^onTap)(void);
 @end
-@implementation S2AVPadDialView {
-    NSInteger _pressed;          // 当前按住的区域，-1 无；绘制按下段高亮，抬手判定也用它
+@implementation S2AVPadGloveView {
+    BOOL _pressed;
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     self.backgroundColor = UIColor.clearColor; self.opaque = NO; self.contentMode = UIViewContentModeRedraw;
+    self.accessibilityIdentifier = @"vpad.buttons.glove";
     self.layer.shadowColor = UIColor.blackColor.CGColor; self.layer.shadowOpacity = 0.35;
     self.layer.shadowRadius = 3; self.layer.shadowOffset = CGSizeMake(0, 2);
-    _pressed = -1;
     return self;
 }
 - (void)drawRect:(CGRect)rect {
     (void)rect;
-    CGFloat r = MIN(self.bounds.size.width, self.bounds.size.height) / 2, c = r;
+    CGFloat d = MIN(self.bounds.size.width, self.bounds.size.height), r = d / 2;
     CGContextRef ctx = UIGraphicsGetCurrentContext();
-    // 盘面：上亮下暗的缎面渐变，两端都半透明（顶 0.5 / 底 vp_buttons_fill 0.5），与其它按钮同一档
-    UIBezierPath *disc = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 2 * r, 2 * r)];
+    // 钮面：上亮下暗缎面渐变，两端半透明（静息顶 0.5 / 底 vp_buttons_fill 0.5；按下整钮更亮更实，同其它键的按下档）
+    UIBezierPath *disc = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, d, d)];
     CGContextSaveGState(ctx); [disc addClip];
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    NSArray *colors = @[(id)[UIColor colorWithRed:85 / 255.0 green:102 / 255.0 blue:60 / 255.0 alpha:0.5].CGColor, (id)vp_buttons_fill().CGColor];
+    UIColor *top = _pressed ? [UIColor colorWithRed:124 / 255.0 green:138 / 255.0 blue:102 / 255.0 alpha:0.75]
+                            : [UIColor colorWithRed:85 / 255.0 green:102 / 255.0 blue:60 / 255.0 alpha:0.5];
+    UIColor *bottom = _pressed ? vp_buttons_fill_pressed() : vp_buttons_fill();
+    NSArray *colors = @[(id)top.CGColor, (id)bottom.CGColor];
     CGGradientRef grad = CGGradientCreateWithColors(space, (__bridge CFArrayRef)colors, NULL);
-    CGContextDrawLinearGradient(ctx, grad, CGPointMake(c, 0), CGPointMake(c, 2 * r), 0);
+    CGContextDrawLinearGradient(ctx, grad, CGPointMake(r, 0), CGPointMake(r, d), 0);
     CGGradientRelease(grad); CGColorSpaceRelease(space);
-    if (_pressed >= 0 && _pressed < 6) {   // 按下段高亮：扇形盖一层白
-        CGFloat mid = _pressed * M_PI / 3;   // 段中心角（从顶顺时针）
-        UIBezierPath *seg = [UIBezierPath bezierPath];
-        [seg moveToPoint:CGPointMake(c, c)];
-        [seg addArcWithCenter:CGPointMake(c, c) radius:r startAngle:mid - M_PI / 2 - M_PI / 6 endAngle:mid - M_PI / 2 + M_PI / 6 clockwise:YES];
-        [seg closePath]; [[UIColor colorWithWhite:1 alpha:0.25] setFill]; [seg fill];
-    }
     CGContextRestoreGState(ctx);
-    // 6 条放射分隔线（段界在顶 ±30° 起每 60° 一条），从中心圆边画到盘边
-    [[UIColor colorWithWhite:1 alpha:0.25] setStroke];
-    for (int i = 0; i < 6; i++) {
-        CGFloat a = i * M_PI / 3 + M_PI / 6;
-        UIBezierPath *line = [UIBezierPath bezierPath];
-        [line moveToPoint:CGPointMake(c + sin(a) * 0.40 * r, c - cos(a) * 0.40 * r)];
-        [line addLineToPoint:CGPointMake(c + sin(a) * r, c - cos(a) * r)];
-        line.lineWidth = 1; [line stroke];
-    }
-    // 中心圆（手套钮）：略深一档的橄榄绿，同样半透明五成；按下时盖白
-    UIBezierPath *hub = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(c - 0.40 * r, c - 0.40 * r, 0.80 * r, 0.80 * r)];
-    [[UIColor colorWithRed:66 / 255.0 green:81 / 255.0 blue:46 / 255.0 alpha:0.5] setFill]; [hub fill];
-    if (_pressed == 6) { [[UIColor colorWithWhite:1 alpha:0.25] setFill]; [hub fill]; }
-    // 沿边 6 个工具图标（顺时针从顶）+ 中心手套，米白全强度
-    for (int i = 0; i < 6; i++) {
-        CGFloat a = i * M_PI / 3, d = 0.70 * r, sz = 0.42 * r;
-        [vp_tool_image(i) drawInRect:CGRectMake(c + sin(a) * d - sz / 2, c - cos(a) * d - sz / 2, sz, sz)];
-    }
-    CGFloat g = 0.52 * r;
-    [vp_glove_image() drawInRect:CGRectMake(c - g / 2, c - g / 2, g, g)];
+    // 米白手套居中，占钮径 55%（同图标键的图标比例）；符号不存在时只剩圆钮，仍可点开工具环
+    CGFloat g = 0.55 * d;
+    [vp_glove_image() drawInRect:CGRectMake(r - g / 2, r - g / 2, g, g)];
 }
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event { (void)event; CGFloat r = MIN(self.bounds.size.width, self.bounds.size.height) / 2; return hypot(point.x - r, point.y - r) <= r; }
-- (NSInteger)regionAt:(CGPoint)p {
-    CGFloat r = MIN(self.bounds.size.width, self.bounds.size.height) / 2, c = r;
-    CGFloat dx = p.x - c, dy = p.y - c;
-    if (hypot(dx, dy) < 0.40 * r) return 6;
-    CGFloat deg = atan2(dx, -dy) * 180 / M_PI; if (deg < 0) deg += 360;
-    return (NSInteger)((deg + 30) / 60) % 6;
-}
-- (void)setPressed:(NSInteger)region { _pressed = region; [self setNeedsDisplay]; }
-- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { (void)event; [self setPressed:[self regionAt:[touches.anyObject locationInView:self]]]; }
-- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { (void)event; if (_pressed >= 0) [self setPressed:[self regionAt:[touches.anyObject locationInView:self]]]; }
-- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { (void)event; NSInteger region = _pressed; [self setPressed:-1]; if (region == 6) { if (self.onCenter) self.onCenter(); } else if (region >= 0) { if (self.onSegment) self.onSegment(region); } }
-- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { (void)touches; (void)event; [self setPressed:-1]; }
+- (void)setPressed:(BOOL)pressed { if (_pressed != pressed) { _pressed = pressed; [self setNeedsDisplay]; } }
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { (void)event; [self setPressed:[self pointInside:[touches.anyObject locationInView:self] withEvent:nil]]; }
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { (void)event; [self setPressed:[self pointInside:[touches.anyObject locationInView:self] withEvent:nil]]; }
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { (void)touches; (void)event; BOOL fire = _pressed; [self setPressed:NO]; if (fire && self.onTap) self.onTap(); }
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { (void)touches; (void)event; [self setPressed:NO]; }
 @end
 
 @implementation S2AVPadView {
@@ -407,13 +377,11 @@ static UIImage *vp_glove_image(void);
     //   无模式混合触控（2026-12-12 用户定）：不自动切触控、按钮不淡化失效；控件上的手指只归控件，
     //   控件外的手指走透传槽直接进游戏（_pending 先记下、按位移分点按 / 拖动，见 touchesBegan）。
     //   独立小按钮只剩「拾取全部」（UIButton 子视图，点一次发 6 次 Y）；没有长按 / 双击 / 双指手势。
-    BOOL _buttons, _buttonsDefaultsApplied;
+    BOOL _buttons;
     UIButton *_pickupAllBtn;   // 「拾取全部」：点一次发 6 次 Y（kButtonsPickupAllCount / kButtonsPickupAllIntervalSeconds）
     NSMapTable<UITouch *, NSDictionary *> *_pending;   // 按钮版控件外待分流的手指：按下点 + 所在侧（0 左 / 1 右），拖过阈值才定性
     uint16_t _buttonsSlots;    // 按钮版透传槽位位图（同 _pointerSlots：HID 线程靠它决定要不要发触点、发完 End 清位）
-    S2AVPadDialView *_dial;    // 工具转盘（效果图 24 半透明常显）：UP 键的热区，layoutSubviews 里按 UP 键框摆位
-    NSInteger _dialToolIndex;  // 转盘记的当前工具（0～5 沿边顺序），-1 = 未知（开局 / 开环后透传点过之后）
-    BOOL _dialRingOpen;        // 游戏内工具环是经转盘 / ↑ 开的：下一下透传点选后记工具未知（选了哪件前端读不到）
+    S2AVPadGloveView *_glove;  // 手套钮（64pt，点发 ↑ 开工具环）：UP 键的画法，layoutSubviews 里按 UP 键框中心摆位
     UILabel *_hud;                          // 触屏真值那一行（见 g_hud_on）
     S2AScreenLockView *_screenLock;
     _Atomic int _screenLocked;   // HID 线程也读，遮罩本身只在主线程操作
@@ -531,7 +499,7 @@ static BOOL vp_add_key_image(UILabel *key, UIImage *img, CGFloat fraction) {
         [iv.heightAnchor constraintEqualToAnchor:key.heightAnchor multiplier:fraction]]];
     return YES;
 }
-// 自定义字形（SF Symbols 里没有这些，画出来，不引新资源）：树（A 键）、转盘沿边 6 工具（见下）。
+// 自定义字形（SF Symbols 里没有，画出来，不引新资源）：树（A 键）。
 //   画成米白实心剪影、透明底；调用方按需要缩放到键里。真机只验“像不像”，线条粗细未调过。
 static UIImage *vp_glyph_image(void (^draw)(CGContextRef, CGRect), CGSize size) {
     UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat]; fmt.scale = 3; fmt.opaque = NO;
@@ -552,65 +520,7 @@ static UIImage *vp_tree_image(void) {
         [vp_buttons_cream() setFill]; [p fill];
     }, CGSizeMake(100, 100));
 }
-// 转盘沿边工具（顺时针从顶：斧 0、网 1、钓竿 2、弹弓 3、浇水壶 4、铲 5），index 与 dialSegmentTapped: 的顺序一致。
-static UIImage *vp_tool_image(NSInteger index) {
-    UIColor *cream = vp_buttons_cream();
-    switch (index) {
-    case 0: return vp_glyph_image(^(CGContextRef c, CGRect r) { (void)c; (void)r;   // 斧：斜柄 + 顶端楔形斧头
-        [cream setStroke]; [cream setFill];
-        UIBezierPath *handle = [UIBezierPath bezierPath]; [handle moveToPoint:CGPointMake(34, 80)]; [handle addLineToPoint:CGPointMake(62, 32)];
-        handle.lineWidth = 9; handle.lineCapStyle = kCGLineCapRound; [handle stroke];
-        UIBezierPath *head = [UIBezierPath bezierPath]; [head moveToPoint:CGPointMake(50, 12)]; [head addLineToPoint:CGPointMake(82, 22)];
-        [head addLineToPoint:CGPointMake(72, 44)]; [head addLineToPoint:CGPointMake(56, 36)]; [head closePath]; [head fill];
-    }, CGSizeMake(100, 100));
-    case 1: return vp_glyph_image(^(CGContextRef c, CGRect r) {   // 网：短柄 + 右上椭圆网兜（描边 + 网格）
-        [cream setStroke]; [cream setFill];
-        UIBezierPath *handle = [UIBezierPath bezierPath]; [handle moveToPoint:CGPointMake(28, 80)]; [handle addLineToPoint:CGPointMake(56, 50)];
-        handle.lineWidth = 9; handle.lineCapStyle = kCGLineCapRound; [handle stroke];
-        UIBezierPath *bag = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(46, 10, 46, 42)];
-        CGContextSaveGState(c); [bag addClip];
-        for (CGFloat x = 52; x <= 86; x += 11) { UIBezierPath *v = [UIBezierPath bezierPath]; [v moveToPoint:CGPointMake(x, 10)]; [v addLineToPoint:CGPointMake(x, 52)]; v.lineWidth = 2; [v stroke]; }
-        for (CGFloat y = 18; y <= 44; y += 11) { UIBezierPath *h = [UIBezierPath bezierPath]; [h moveToPoint:CGPointMake(46, y)]; [h addLineToPoint:CGPointMake(92, y)]; h.lineWidth = 2; [h stroke]; }
-        CGContextRestoreGState(c); bag.lineWidth = 4; [bag stroke];
-    }, CGSizeMake(100, 100));
-    case 2: return vp_glyph_image(^(CGContextRef c, CGRect r) { (void)c; (void)r;   // 钓竿：弯竿 + 绕线轮 + 垂线
-        [cream setStroke]; [cream setFill];
-        UIBezierPath *rod = [UIBezierPath bezierPath]; [rod moveToPoint:CGPointMake(18, 84)]; [rod addLineToPoint:CGPointMake(54, 46)]; [rod addLineToPoint:CGPointMake(80, 16)];
-        rod.lineWidth = 6; rod.lineCapStyle = kCGLineCapRound; rod.lineJoinStyle = kCGLineJoinRound; [rod stroke];
-        [[UIBezierPath bezierPathWithArcCenter:CGPointMake(50, 54) radius:7 startAngle:0 endAngle:2 * M_PI clockwise:YES] fill];
-        UIBezierPath *line = [UIBezierPath bezierPath]; [line moveToPoint:CGPointMake(80, 16)]; [line addLineToPoint:CGPointMake(80, 68)];
-        line.lineWidth = 2.5; [line stroke];
-    }, CGSizeMake(100, 100));
-    case 3: return vp_glyph_image(^(CGContextRef c, CGRect r) { (void)c; (void)r;   // 弹弓：Y 形叉 + 横皮筋
-        [cream setStroke];
-        UIBezierPath *fork = [UIBezierPath bezierPath]; [fork moveToPoint:CGPointMake(50, 88)]; [fork addLineToPoint:CGPointMake(50, 56)];
-        [fork addLineToPoint:CGPointMake(30, 28)]; [fork moveToPoint:CGPointMake(50, 56)]; [fork addLineToPoint:CGPointMake(70, 28)];
-        fork.lineWidth = 9; fork.lineCapStyle = kCGLineCapRound; fork.lineJoinStyle = kCGLineJoinRound; [fork stroke];
-        UIBezierPath *band = [UIBezierPath bezierPath]; [band moveToPoint:CGPointMake(30, 28)]; [band addLineToPoint:CGPointMake(70, 28)];
-        band.lineWidth = 4; [band stroke];
-    }, CGSizeMake(100, 100));
-    case 4: return vp_glyph_image(^(CGContextRef c, CGRect r) { (void)c; (void)r;   // 浇水壶：壶身 + 左上壶嘴 + 顶提手
-        [cream setStroke]; [cream setFill];
-        UIBezierPath *spout = [UIBezierPath bezierPath]; [spout moveToPoint:CGPointMake(36, 62)]; [spout addLineToPoint:CGPointMake(16, 40)];
-        spout.lineWidth = 10; spout.lineCapStyle = kCGLineCapRound; [spout stroke];
-        [[UIBezierPath bezierPathWithArcCenter:CGPointMake(14, 38) radius:6 startAngle:0 endAngle:2 * M_PI clockwise:YES] fill];
-        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(30, 44, 42, 42) cornerRadius:12] fill];
-        UIBezierPath *handle = [UIBezierPath bezierPath]; [handle moveToPoint:CGPointMake(58, 48)]; [handle addQuadCurveToPoint:CGPointMake(72, 48) controlPoint:CGPointMake(65, 28)];
-        handle.lineWidth = 6; handle.lineCapStyle = kCGLineCapRound; [handle stroke];
-    }, CGSizeMake(100, 100));
-    default: return vp_glyph_image(^(CGContextRef c, CGRect r) { (void)c; (void)r;   // 铲：D 形握把 + 直柄 + 尖铲面
-        [cream setStroke]; [cream setFill];
-        UIBezierPath *grip = [UIBezierPath bezierPathWithArcCenter:CGPointMake(50, 20) radius:9 startAngle:0 endAngle:2 * M_PI clockwise:YES];
-        grip.lineWidth = 5; [grip stroke];
-        UIBezierPath *handle = [UIBezierPath bezierPath]; [handle moveToPoint:CGPointMake(50, 80)]; [handle addLineToPoint:CGPointMake(50, 28)];
-        handle.lineWidth = 8; handle.lineCapStyle = kCGLineCapRound; [handle stroke];
-        UIBezierPath *blade = [UIBezierPath bezierPath]; [blade moveToPoint:CGPointMake(38, 68)]; [blade addLineToPoint:CGPointMake(38, 78)];
-        [blade addQuadCurveToPoint:CGPointMake(50, 94) controlPoint:CGPointMake(40, 92)]; [blade addQuadCurveToPoint:CGPointMake(62, 78) controlPoint:CGPointMake(60, 92)];
-        [blade addLineToPoint:CGPointMake(62, 68)]; [blade closePath]; [blade fill];
-    }, CGSizeMake(100, 100));
-    }
-}
-// 转盘中心手套：SF Symbols hand.raised.fill（同效果图 21 版）；名字不存在时返回 nil，中间只剩深色圆，仍可点开工具环
+// 手套钮图标：SF Symbols hand.raised.fill；名字不存在时返回 nil，只剩圆钮，仍可点开工具环
 static UIImage *vp_glove_image(void) {
     UIImage *glove = [UIImage systemImageNamed:@"hand.raised.fill"];
     return [glove imageWithTintColor:vp_buttons_cream() renderingMode:UIImageRenderingModeAlwaysOriginal];
@@ -662,12 +572,11 @@ static NSString *button_label(NSString *identifier) {
     [_pickupAllBtn setTitle:S2AL(@"vpad.buttons.pickupAll") forState:UIControlStateNormal]; _pickupAllBtn.titleLabel.font = [UIFont boldSystemFontOfSize:15];
     _pickupAllBtn.tintColor = vp_buttons_cream(); _pickupAllBtn.backgroundColor = vp_buttons_fill(); _pickupAllBtn.layer.cornerRadius = 15;
     [_pickupAllBtn addTarget:self action:@selector(buttonsPickupAllTapped) forControlEvents:UIControlEventTouchUpInside]; _pickupAllBtn.hidden = YES; [self addSubview:_pickupAllBtn];
-    // 工具转盘（效果图 24 半透明常显）：只建一次，layoutSubviews 里按 UP 键框摆位、按 _buttons / _editing 定显隐。
-    _dial = [[S2AVPadDialView alloc] initWithFrame:CGRectZero]; _dial.hidden = YES; _dialToolIndex = -1; _dialRingOpen = NO;
+    // 手套钮：只建一次，layoutSubviews 里按 UP 键框中心摆位、按 _buttons / _editing 定显隐。
+    _glove = [[S2AVPadGloveView alloc] initWithFrame:CGRectZero]; _glove.hidden = YES;
     __weak S2AVPadView *weakSelf = self;
-    _dial.onCenter = ^{ [weakSelf dialCenterTapped]; };
-    _dial.onSegment = ^(NSInteger segment) { [weakSelf dialSegmentTapped:segment]; };
-    [self addSubview:_dial];
+    _glove.onTap = ^{ [weakSelf gloveTapped]; };
+    [self addSubview:_glove];
     [self wakeGear];
     for (int i = 0; i < 2; i++) {
         _ring[i] = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 124, 124)]; _ring[i].layer.cornerRadius = 62;
@@ -1202,7 +1111,7 @@ static void snap_restart_result(int result, const char *detail, void *context) {
     @synchronized(self) {
         for (int i = 0; i < 16; i++) if (_slotState[i] == 1) _slotState[i] = 2;   // 按住的手指补一帧 End 再释放
     }
-    for (UILabel *key in _keys) { vp_fill(key, NO); vp_lock(key, _layoutStore.holdLockEnabled, NO); }
+    for (UILabel *key in _keys) { vp_fill(key, NO); vp_lock(key, _layoutStore.holdLockEnabled && !_buttons, NO); }   // 按钮版不画小锁：58×24 的 ZR 药丸上小锁正压住 R（2026-12-12 真机）
     int32_t axes[4] = {0};
     // Disconnect clears pad.c's short-press latch as well as held state. Merely
     // publishing zero buttons leaves a press queued for the next HID read.
@@ -1214,7 +1123,7 @@ static void snap_restart_result(int result, const char *detail, void *context) {
     CGPoint c = [_layoutStore stickCenter:side]; return CGPointMake(CGRectGetMinX(rect) + c.x * rect.size.width, CGRectGetMinY(rect) + c.y * rect.size.height);
 }
 - (void)restStick:(int)side {   // 松手 / 清触点后的样子：浮动隐藏，固定回到自己的位置（常驻）
-    BOOL show = _layoutStore.stickFixed && !_touchOnly && !CGRectIsEmpty([self layoutRect]) && _layout.sticks.count && !(_buttons && side == 1);   // 2D 布局没有摇杆：固定摇杆也不画；按钮版右摇杆只做滑动视角，不画固定圈
+    BOOL show = _layoutStore.stickFixed && !_touchOnly && !CGRectIsEmpty([self layoutRect]) && _layout.sticks.count && !(_buttons && !_split);   // 2D 布局没有摇杆：固定摇杆也不画；按钮版无摇杆圈（左拖移动、右拖视角，都不画圈），分屏照旧
     _ring[side].hidden = _knob[side].hidden = !show;
     if (show) _ring[side].center = _knob[side].center = [self fixedCenter:side];
 }
@@ -1232,7 +1141,7 @@ static void snap_restart_result(int result, const char *detail, void *context) {
 }
 // 按钮版参考框：全屏 bounds 内缩 8pt 贴边（2026-12-12 用户定「布局适应全屏」，不再缩在安全区里；
 //   8pt 让圆键不被圆角裁、顶行药丸与背包离边 8pt，横屏灵动岛在短边中段、可见键都不压它）。
-//   分屏仍用安全区（按钮版混合触控在分屏停用）。摆键 / 取键 / 编辑拖动 / 固定摇杆中心共用这一框，
+//   分屏仍用安全区（按钮版混合触控在分屏停用）。摆键 / 取键 / 编辑拖动共用这一框（按钮版无固定摇杆中心），
 //   默认 / 2D / 普通「我的布局」仍走 _safeRect，不受影响。
 - (CGRect)layoutRect { return _buttons && !_split ? CGRectInset(self.bounds, 8, 8) : _safeRect; }
 - (S2AVPadKeyStyle)styleOf:(UILabel *)key { return [_layoutStore keyStyle:key.accessibilityLabel]; }
@@ -1283,7 +1192,7 @@ static void snap_restart_result(int result, const char *detail, void *context) {
         if (_buttons && [identifier isEqualToString:@"A"]) {   // 树钮无圆底：投影放大一档（软阴影），亮场景里字形站得住；投影按字形 alpha 出形
             key.layer.shadowOpacity = 0.5; key.layer.shadowRadius = 3; key.layer.shadowOffset = CGSizeMake(0, 2);
         }
-        if (kHoldLockKeys >> key.tag & 1) { vp_add_lock_badge(key); vp_lock(key, _layoutStore.holdLockEnabled, NO); }
+        if (kHoldLockKeys >> key.tag & 1) { vp_add_lock_badge(key); vp_lock(key, _layoutStore.holdLockEnabled && !_buttons, NO); }   // 按钮版藏小锁（压 ZR 药丸的 R、手机图标角），长按锁定也一并停（见 publish）
         key.hidden = [_layoutStore keyStyle:identifier].hidden;
         [_controls addSubview:key]; [keys addObject:key];
     }
@@ -1322,22 +1231,6 @@ static void snap_restart_result(int result, const char *detail, void *context) {
         for (NSString *hid in @[@"UP", @"L", @"R", @"MINUS", @"DOWN", @"PLUS", @"LEFT", @"RIGHT"])
             if (!styled[hid]) { NSError *he; [_layoutStore setKeyStyle:(S2AVPadKeyStyle){1, 1, YES} forKey:hid persist:YES error:&he]; }
     }
-    if (_buttons && !_buttonsDefaultsApplied) {   // 按钮版缺省（效果图 24 + 全屏贴边）：摇杆固定、左摇杆中心贴左下 (72,358) 设备点；设置里仍可切回浮动、拖动改位置
-        _buttonsDefaultsApplied = YES;
-        CGRect safe = [self layoutSafeRect], edge = CGRectInset(self.bounds, 8, 8);
-        // 摇杆：只在没动过位置时才动——从没定位过（读盘缺省 0.12, 0.66）、旧缺省 (90, h-90)、
-        //   或上一版按钮版缺省（安全区内 (122,314)），都迁到全屏贴边缺省（参考框内 (64, h-64)，932×430 下屏幕 (72,358)、离左 / 下边各 16pt）；
-        //   玩家自己拖过的，尊重玩家（2c1295828 的教训：切走再切回会重藏 / 重置）。
-        CGPoint sc = [_layoutStore stickCenter:0];
-        CGPoint loadDef = CGPointMake(0.12, 0.66);
-        CGPoint oldDef = CGPointMake(90 / MAX(safe.size.width, 1), (safe.size.height - 90) / MAX(safe.size.height, 1));
-        CGPoint oldButtonsDef = CGPointMake(122 / MAX(safe.size.width, 1), 314 / MAX(safe.size.height, 1));
-        if (hypot(sc.x - loadDef.x, sc.y - loadDef.y) < 0.005 || hypot(sc.x - oldDef.x, sc.y - oldDef.y) < 0.005 || hypot(sc.x - oldButtonsDef.x, sc.y - oldButtonsDef.y) < 0.005) {
-            NSError *e; [_layoutStore setStickFixed:YES sensitivity:_layoutStore.stickSensitivity error:&e];
-            CGPoint c = CGPointMake(64 / MAX(edge.size.width, 1), (edge.size.height - 64) / MAX(edge.size.height, 1));
-            [_layoutStore setStickCenter:c side:0 error:nil];
-        }
-    } else if (!_buttons) _buttonsDefaultsApplied = NO;
     _usingDefault = !selected && !_touchOnly;
     _layout = selected ?: [self builtinLayout:_buttons && !_split ? CGRectInset(self.bounds, 8, 8) : [self layoutSafeRect]];
     _layoutProblem = error.localizedDescription;
@@ -1346,7 +1239,7 @@ static void snap_restart_result(int result, const char *detail, void *context) {
     atomic_store(&g_touch_only, _touchOnly ? 1 : 0); atomic_store(&g_user_chose, _layoutStore.manualChosen ? 1 : 0);
     s2a_ios_mouse_sync();   // 切到仅触屏：鼠标视角不该再锁着
     if (_touchOnly) { LOG("触屏布局：纯触屏（不显示虚拟按键，手指直接交给游戏）"); return; }
-    if (_buttons) { LOG("触屏布局：按钮版（左摇杆 + A / Y + 工具环 + 背包 / 手机 / 取消；无模式混合触控，控件外直接触屏点击）"); return; }
+    if (_buttons) { LOG("触屏布局：按钮版（左半屏拖动移动 + A / Y + 手套钮开工具环 + 背包 / 手机 / 取消；无模式混合触控，控件外直接触屏点击）"); return; }
     LOG("触屏布局：应用 %s（schema 1）", _layout.identifier.UTF8String);
 }
 - (void)addLayoutAction:(UIAlertController *)menu controller:(UIViewController *)controller {
@@ -1424,7 +1317,7 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
 }
 - (void)beginEditing {
     if (_editing || _touchOnly || _settingsOpen) return;
-    _pickupAllBtn.hidden = YES; _dial.hidden = YES;   // 编辑时独立小按钮与转盘先收起，endEditing 后由 layoutSubviews 按方案重摆
+    _pickupAllBtn.hidden = YES; _glove.hidden = YES;   // 编辑时独立小按钮与手套钮先收起（靠 UP 键摆位），endEditing 后由 layoutSubviews 按方案重摆
     _editing = YES; _panelHidden = NO; [self clearTouches]; [_fade invalidate]; _fade = nil;
     s2a_pad_update(S2A_PAD_TOUCH, 0, 0, NULL);   // 编辑期间触屏源不可用：游戏收不到半截按键
     _drag = [NSMapTable strongToStrongObjectsMapTable]; _dragOffset = [NSMapTable strongToStrongObjectsMapTable];
@@ -1780,15 +1673,18 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
     {
         _pickupAllBtn.hidden = !_buttons || _editing;
         for (UILabel *key in _keys) if (key.tag == B_Y) {
-            // 拾取全部在 Y 上方、向左偏 10pt：932×430 下右缘离转盘圆约 5pt，不压盘
+            // 拾取全部在 Y 上方、向左偏 10pt：932×430 下右缘离手套钮圆约 22pt，不压钮
             _pickupAllBtn.frame = CGRectMake(key.center.x - 48, CGRectGetMinY(key.frame) - 38, 76, 30); break; }
         [self bringSubviewToFront:_pickupAllBtn]; }
-    // 工具转盘：框 = UP 键的框（跟布局 / 编辑页走），半透明常显、只在按钮版收触摸；无模式切换，常可点
-    if (_dial) { _dial.hidden = !_buttons || _editing;
+    // 手套钮：中心 = UP 键框中心（跟布局 / 编辑页走），直径 64pt×缩放（旧存档 UP 框是 100pt 时也只画 64，不吃满框）；
+    //   半透明常显、只在按钮版收触摸；无模式切换，常可点。编辑页收起，拖 UP 键即挪它。
+    if (_glove) { _glove.hidden = !_buttons || _editing;
         for (NSUInteger i = 0; i < _keys.count; i++) if (_keys[i].tag == B_UP) {
             NSDictionary *button = _layout.buttons[i]; CGFloat scale = [self styleOf:_keys[i]].scale * _layoutStore.globalScale;
-            _dial.frame = [_layout frameForButton:button safeRect:rect avoiding:_split?_division:CGRectNull scale:scale]; break; }
-        [self bringSubviewToFront:_dial]; }
+            CGRect up = [_layout frameForButton:button safeRect:rect avoiding:_split?_division:CGRectNull scale:scale];
+            CGFloat d = MIN(64 * scale, MIN(up.size.width, up.size.height));   // 新默认 UP 框就是 64pt；旧存档 100pt 框同样收成 64
+            _glove.frame = CGRectMake(CGRectGetMidX(up) - d / 2, CGRectGetMidY(up) - d / 2, d, d); break; }
+        [self bringSubviewToFront:_glove]; }
     // 截图测试开关（按下态不经 XCTest 也能在真机截到）：S2A_VPAD_TEST_PRESSED=A,X,ZR,UP… 把这些键画成按下态，下一次真触屏即恢复
     const char *testPressed = getenv("S2A_VPAD_TEST_PRESSED");
     if (testPressed && *testPressed) { NSArray *ids = [@(testPressed) componentsSeparatedByString:@","];
@@ -1832,11 +1728,11 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
 - (void)publish {
     if (self.hidden || !_inputEnabled || _settingsOpen || _editing || atomic_load(&_screenLocked)) return;
     uint32_t held = 0; for (NSNumber *n in _held.objectEnumerator) if (n.intValue >= kDpadHeld) held |= dpad_bits(n.intValue - kDpadHeld); else if (n.intValue >= 0) held |= 1u << n.intValue;
-    uint32_t lockChanged = S2AVPadHoldLockStep(&_holdLock, held, kHoldLockKeys, CACurrentMediaTime(), _layoutStore.holdLockEnabled && !_touchOnly);
+    uint32_t lockChanged = S2AVPadHoldLockStep(&_holdLock, held, kHoldLockKeys, CACurrentMediaTime(), _layoutStore.holdLockEnabled && !_touchOnly && !_buttons);   // 按钮版停长按锁定：小锁不画就不能留看不见的按住
     uint32_t b = _stickPress | held | _holdLock.locked;
     int32_t axes[4]; for (int i = 0; i < 4; i++) axes[i] = _ax[i];
     s2a_pad_update(S2A_PAD_TOUCH, 1, b, axes);
-    for (UILabel *l in _keys) { vp_fill(l, b >> l.tag & 1); vp_lock(l, _layoutStore.holdLockEnabled, _holdLock.locked >> l.tag & 1); }
+    for (UILabel *l in _keys) { vp_fill(l, b >> l.tag & 1); vp_lock(l, _layoutStore.holdLockEnabled && !_buttons, _holdLock.locked >> l.tag & 1); }
     // pad_update 已释放输入锁；UIKit 反馈只在主线程触屏事件上运行，不进入 HID / 游戏震动链。
     uint8_t active = (_stick[0] ? 1 : 0) | (_stick[1] ? 2 : 0);
     uint8_t edges = (_stickTravel[0] >= 1 ? 1 : 0) | (_stickTravel[1] >= 1 ? 2 : 0);
@@ -1848,13 +1744,13 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
     if (lockChanged) [self wake];
     [self armHoldLock];
 }
-// 碰屏恢复按键高亮；闲置 3 秒后降至玩家设定的最低透明度（缺省 25%）。按钮版除外：半透明五成在填充色里（效果图 24），键与转盘常亮、不淡出。
+// 碰屏恢复按键高亮；闲置 3 秒后降至玩家设定的最低透明度（缺省 25%）。按钮版除外：半透明五成在填充色里（效果图 24），键与手套钮常亮、不淡出。
 - (void)wake {
     if (self.hidden || _touchOnly || _editing) return;   // 纯触屏没有要显示 / 淡出的按键；编辑中按键常亮
-    if (_buttons) {   // 按钮版：不走闲置淡出，键按用户显式调过的透明度常亮（缺省 1）；转盘常亮 + 可点（无模式切换，不淡化）
+    if (_buttons) {   // 按钮版：不走闲置淡出，键按用户显式调过的透明度常亮（缺省 1）；手套钮常亮 + 可点（无模式切换，不淡化）
         [_fade invalidate];
         for (UILabel *l in _keys) { [l.layer removeAnimationForKey:@"opacity"]; l.alpha = [self keyAlphaButtons:l]; }
-        _dial.alpha = 1; _dial.userInteractionEnabled = YES; return;
+        _glove.alpha = 1; _glove.userInteractionEnabled = YES; return;
     }
     [_fade invalidate]; for (UILabel *l in _keys) {
         [l.layer removeAnimationForKey:@"opacity"];
@@ -2031,10 +1927,10 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
 }
 // ---- 按钮版（内置方案 buttons）的无模式混合触控与独立小按钮 ----
 //   机制：复用纯触屏的槽位透传（beginSlot / moveSlot / endSlot）+ 默认布局的按键 / 摇杆 / publish。
-//   没有菜单 / 游戏模式：按钮、摇杆、转盘常活且不淡化；落在控件上的手指只归控件，
+//   没有菜单 / 游戏模式：按钮、手套钮常活且不淡化；落在控件上的手指只归控件，
 //   落在控件外的手指进 _pending 待分流——没拖过 10pt 抬手 = 透传点按（直接选物品），
-//   右半屏拖过 10pt = 右摇杆转视角，左 / 中拖过 = 透传拖动（整理背包、滚动）。
-//   固定摇杆时左半屏空白拖动归透传；切成浮动摇杆时左半屏拖动归左摇杆（点按仍透传）。
+//   左半屏拖过 10pt = 浮动左摇杆移动（按下点为中心、松手停，不画摇杆圈），
+//   右半屏拖过 10pt = 右摇杆转视角。代价：左半屏起手的透传拖动（整理背包）改成移动。
 - (void)buttonsPulse:(uint32_t)bit {
     // 先发一拍「按着」再发松开：pad.c 的短按锁存把这次按下留到 HID 下一次读取，和 end: 的摇杆点按同一条路
     _stickPress |= bit; [self publish]; _stickPress &= ~bit; [self publish];
@@ -2045,56 +1941,34 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * kButtonsPickupAllIntervalSeconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self buttonsPulse:1u << B_Y]; });
     LOG("按钮版：拾取全部（%d 次 Y，未真机验证）", kButtonsPickupAllCount);
 }
-// 工具转盘（效果图 24 半透明常显）：中间段 = ↑ 开游戏内工具环，环里工具直接触屏点选（无模式，点选走透传槽）；
-//   沿边工具 = 按前端记的当前工具发 ←/→ 切过去（与「拾取全部」同一节拍 0.12 秒）。
-//   前端记不住游戏里的真实工具：只从自己发的 ←/→ 推（_dialToolIndex）；开环后玩家在游戏环里点选、或工具损坏换装，
-//   前端都不知道——开环后第一下透传点选即记为未知（-1，见 buttonsBeginPassthrough），下次沿边点改开环、不猜。
-//   还有两处要真机核：① → 是不是顺时针下一个（反了就把 LEFT / RIGHT 换过来）；
-//   ② 玩家游戏内工具环的排列是不是和转盘一致（不一致沿边切过去会落到错的工具上，须按转盘顺序重排）。
-//   沿边顺序（顺时针从顶）：0 斧、1 网、2 钓竿、3 弹弓、4 浇水壶、5 铲——与 vp_tool_image 的 index 一致。
-//   与效果图 21 的偏差：效果图第 6 个沿边图标是第二个铲子状（底段留空），这里放弹弓、每段都是一个不同的真实动森工具。
-- (void)dialCenterTapped {
+// 手套钮：点一下发 ↑ 开 / 关游戏内工具环，环里工具直接触屏点选（无模式，点选走透传槽）；B 也关环。
+//   六工具转盘的沿边切工具与工具追踪已删（2026-12-12 用户真机定「轮盘确实没有用那干脆改成图标吧」）。
+- (void)gloveTapped {
     if (!_buttons || _editing || _settingsOpen) return;
-    _dialRingOpen = !_dialRingOpen;   // 再点中间 = ↑ 关环（工具没换，追踪仍有效）；B 关环在 end: 里清这个标记
     [self buttonsPulse:1u << B_UP];   // ↑ 开 / 关环；环里点选是控件外点按，直接透传，不切模式
-    LOG("工具转盘：%s游戏内工具环（↑，直接触屏点选）", _dialRingOpen ? "开" : "关");
-}
-- (void)dialSegmentTapped:(NSInteger)segment {
-    if (!_buttons || _editing || _settingsOpen) return;
-    if (_dialToolIndex < 0) { LOG("工具转盘：当前工具未知，改开环（不猜）"); [self dialCenterTapped]; return; }
-    NSInteger old = _dialToolIndex;
-    NSInteger delta = (segment - old + 6) % 6;
-    if (delta == 0) return;   // 已经是这件工具
-    BOOL right = delta <= 3;   // 顺时针走短的那边；→ = 顺时针下一个（假设，未真机验证）
-    uint32_t bit = 1u << (right ? B_RIGHT : B_LEFT);
-    NSInteger steps = right ? delta : 6 - delta;
-    for (NSInteger i = 0; i < steps; i++)
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * kButtonsPickupAllIntervalSeconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self buttonsPulse:bit]; });
-    _dialToolIndex = segment;
-    LOG("工具转盘：沿边切工具 %ld→%ld（%ld 次 %@，未真机验证）", (long)old, (long)segment, (long)steps, right ? @"→" : @"←");
+    LOG("手套钮：↑ 开 / 关游戏内工具环（直接触屏点选）");
 }
 
 // 按钮版混合触控是否生效：分屏照旧只发手柄（参考框 / 激活区是分屏那套，不混透传）
 - (BOOL)buttonsHybrid { return _buttons && !_split && !_touchOnly; }
-// 控件外手指定性为透传：建槽 + 记账（readTouches 靠 _buttonsSlots 发触点）；开着工具环时这一下就是环里点选，工具记未知
+// 控件外手指定性为透传：建槽 + 记账（readTouches 靠 _buttonsSlots 发触点）
 - (void)buttonsBeginPassthrough:(UITouch *)t at:(CGPoint)p {
-    if (_dialRingOpen) { _dialToolIndex = -1; _dialRingOpen = NO; LOG("工具转盘：环里直接点选，当前工具记为未知"); }
     [self beginSlot:t at:p];
     NSNumber *n = [_slot objectForKey:t];
     if (n) _buttonsSlots |= (uint16_t)(1u << n.intValue);
 }
-// 待分流手指拖过阈值：右半屏 = 右摇杆转视角（中心 = 按下点，拖动即时生效，不给游戏发触点）；
-//   左半屏且摇杆浮动 = 左摇杆；其余（固定摇杆时的左 / 中空白）= 透传拖动（槽从按下点建起，物品拖拽不丢起点）。
-//   代价：右半屏的物品拖拽会被判成转视角——背包 / 手机里点选不受影响，拖拽请从左 / 中起手。
+// 待分流手指拖过阈值：左半屏 = 浮动左摇杆移动、右半屏 = 右摇杆转视角（中心 = 按下点，拖动即时生效，
+//   不给游戏发触点、不画摇杆圈）；该侧摇杆已被另一根手指占着时才退回透传拖动（槽从按下点建起）。
+//   代价：左 / 右半屏起手的物品拖拽都会被判成移动 / 转视角——点选不受影响，拖拽整理背包在按钮版做不了。
 - (void)buttonsPromotePending:(UITouch *)t info:(NSDictionary *)info to:(CGPoint)p {
     [_pending removeObjectForKey:t];
     CGPoint start = CGPointMake([info[@"x"] doubleValue], [info[@"y"] doubleValue]);
     int side = [info[@"side"] intValue];
-    BOOL stick = (side == 1 && !_stick[1]) || (side == 0 && !_layoutStore.stickFixed && !_stick[0]);
+    BOOL stick = !_stick[side];   // 按钮版不认固定摇杆设置：左拖移动、右拖视角，恒浮动（按下点为中心）
     if (!stick) { [self buttonsBeginPassthrough:t at:start]; [self moveSlot:t at:p]; return; }
     _stick[side] = t; _c[side] = start; _downAt[side] = t.timestamp; _maxMove[side] = hypot(p.x - start.x, p.y - start.y);
     [_held setObject:@(-1 - side) forKey:t];
-    _ring[side].center = _c[side]; _knob[side].center = _c[side]; _ring[side].hidden = _knob[side].hidden = NO;
+    _ring[side].center = _c[side]; _knob[side].center = _c[side];   // 按钮版不画摇杆圈 / 头：拖动无轮盘，松手即停（restStick 收尾）
     [self moveStick:side to:p];
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e {
@@ -2102,7 +1976,8 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
     if (_editing) {
         for (UITouch *t in ts) {
             CGPoint p = [t locationInView:self]; int k = [self keyAt:p];
-            if (_layoutStore.stickFixed && k < 0) { BOOL grabbed = NO; for (int i = 0; i < 2 && !grabbed; i++) if (!_ringDrag[i] && hypot(p.x - _ring[i].center.x, p.y - _ring[i].center.y) <= _radius[i]) { _ringDrag[i] = t; grabbed = YES; } if (grabbed) continue; }
+            if (_layoutStore.stickFixed && !(_buttons && !_split) && k < 0) { BOOL grabbed = NO;   // 按钮版没有摇杆可摆位（左拖移动），编辑页不抓摇杆圈
+                for (int i = 0; i < 2 && !grabbed; i++) if (!_ringDrag[i] && hypot(p.x - _ring[i].center.x, p.y - _ring[i].center.y) <= _radius[i]) { _ringDrag[i] = t; grabbed = YES; } if (grabbed) continue; }
             if (k < 0) { [self selectKey:nil]; continue; }
             for (UILabel *l in _keys) if (l.tag == k) { [self selectKey:l]; [_drag setObject:l forKey:t];
                 [_dragOffset setObject:[NSValue valueWithCGPoint:CGPointMake(l.center.x - p.x, l.center.y - p.y)] forKey:t]; vp_fill(l, YES); break; }
@@ -2120,13 +1995,7 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
         if (dirs >= 0) { [_held setObject:@(kDpadHeld + dirs) forKey:t]; continue; }
         int k = [self keyAt:p];
         if (k >= 0) { [_held setObject:@(k) forKey:t]; continue; }   // 落在控件上：只归控件，绝不透传
-        if ([self buttonsHybrid]) {   // 控件外：先待分流（点按透传 / 右拖转视角 / 左拖透传，见 buttonsPromotePending）；
-            // 固定左摇杆圈附近仍是摇杆地盘，按下即归摇杆，不等分流
-            if (_layoutStore.stickFixed && !_stick[0]) { CGPoint c = [self fixedCenter:0];
-                if (hypot(p.x - c.x, p.y - c.y) <= _radius[0] * 1.3) {
-                    _stick[0] = t; _c[0] = c; _downAt[0] = t.timestamp; _maxMove[0] = 0; [_held setObject:@(-1) forKey:t];
-                    _ring[0].center = c; _knob[0].center = c; _ring[0].hidden = _knob[0].hidden = NO;
-                    [self moveStick:0 to:p]; continue; } }
+        if ([self buttonsHybrid]) {   // 控件外：先待分流（点按透传 / 左拖移动 / 右拖转视角，见 buttonsPromotePending）；无固定摇杆圈
             int side = CGRectContainsPoint(_activation[1], p) ? 1 : 0;
             [_pending setObject:@{@"x": @(p.x), @"y": @(p.y), @"side": @(side)} forKey:t];
             continue;
@@ -2205,10 +2074,6 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
         }
         if ([_slot objectForKey:t]) { [self endSlot:t]; continue; }   // 透传手指抬手
         NSNumber *n = [_held objectForKey:t]; if (!n) continue; [_held removeObjectForKey:t];
-        if (_buttons && n.intValue == B_UP) _dialRingOpen = YES;   // ↑ 开的环：下一下透传点选后记工具未知
-        if (_buttons && n.intValue == B_B) _dialRingOpen = NO;     // B 关菜单 / 关环：工具没换，追踪仍有效
-        if (_buttons && _dialToolIndex >= 0 && (n.intValue == B_LEFT || n.intValue == B_RIGHT))
-            _dialToolIndex = (_dialToolIndex + (n.intValue == B_RIGHT ? 1 : 5)) % 6;   // 转盘外切工具也记一笔（→ = 顺时针下一个，假设，未真机验证）
         if (n.intValue < 0) { int side = -1 - n.intValue; uint32_t bit = 1u << (side ? B_RS : B_LS);
             // 点按不拖 = 按一下摇杆（双击第二下按住时已经按着，不再补一下）
             if (!(_stickPress & bit) && [self stickGesture:side] && S2AVPadStickTapIsPress(t.timestamp - _downAt[side], _maxMove[side])) tap |= bit;

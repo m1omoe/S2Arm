@@ -201,7 +201,7 @@
 "vpad.layout.touch" = "Solo táctil";
 "vpad.layout.touch.note" = "Oculta los botones en pantalla";
 "vpad.layout.buttonsLayout" = "Controles con botones";
-"vpad.layout.buttonsLayout.note" = "Stick izquierdo + A / Y + anillo de herramientas + mochila / teléfono / cancelar";
+"vpad.layout.buttonsLayout.note" = "Arrastra la mitad izquierda para moverte, desliza la derecha para mirar; A / Y + botón de guante para el anillo de herramientas + mochila / teléfono / cancelar";
 "vpad.layouts.buttons.note" = "Muestra los botones en pantalla";
 "vpad.layouts.copyName" = "Copia de %@";
 "vpad.layouts.edit" = "Editar botones (posición, tamaño, opacidad, color)";
@@ -229,7 +229,7 @@
 "vpad.layouts.stickFixed.note" = "Los sticks permanecen en pantalla; arrástralos en Editar botones. Desactivado = el stick se centra donde tocas. Solo para este juego.";
 "vpad.layouts.title" = "Diseño táctil";
 "vpad.layouts.touch.note" = "Para juegos con controles táctiles propios. Los botones en pantalla se ocultan; mantén cuatro dedos 1,5 s para volver.";
-"vpad.layouts.buttonsLayout.note" = "Stick izquierdo fijo abajo a la izquierda para caminar; desliza la mitad derecha para mirar. A interactúa, Y recoge, ↑ abre el anillo de herramientas, X mochila, ZL teléfono, B cancelar. Al abrir un menú con X / ZL / ↑ la pantalla pasa a táctil; B vuelve al juego. Sin pulsación larga, doble toque ni gestos con dos dedos.";
+"vpad.layouts.buttonsLayout.note" = "Arrastra la mitad izquierda para moverte (suelta para parar); desliza la mitad derecha para mirar. A interactúa, Y recoge, el botón de guante abre el anillo de herramientas, X mochila, ZL teléfono, B cancelar. Toca los objetos directamente para seleccionarlos. Sin pulsación larga, doble toque ni gestos con dos dedos.";
 "vpad.buttons.touchMode" = "Modo táctil";
 "vpad.buttons.pickupAll" = "Recoger todo";
 "vpad.menu.editDisabled" = "No hay botones para editar en modo solo táctil";

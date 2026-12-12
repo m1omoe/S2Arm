@@ -8,9 +8,9 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSString *const S2AVPadLayoutDefaultIdentifier;
 extern NSString *const S2AVPadLayoutTouchIdentifier;
 // "buttons"（星布谷地按钮版，2026-12-11 用户定：直接抄星布谷地，不要长按短按区分）：
-//   看得见的按钮分工——左下固定摇杆、右下大动作按钮 A、独立拾取 Y、工具环（十字键↑）+ 左右切工具、
-//   背包 X、手机 ZL、表情 ZR、取消 B、设置 ＋；右半屏滑动转视角。几何按全屏 bounds 内缩 8pt 现算（buttonsForSafeRect: 的 rect 即按钮版参考框），
-//   不落文件、只记在选择记录里；菜单切换在 vpad.m（点 X / ZL / ↑ 进菜单时自动切触屏透传，点 B 回游戏）。
+//   看得见的按钮分工——左半屏拖动移动（无固定摇杆）、右下大动作按钮 A、独立拾取 Y、手套钮（十字键↑ 开工具环）、
+//   背包 X、手机 ZL、表情 ZR、取消 B、设置齿轮；右半屏滑动转视角。几何按全屏 bounds 内缩 8pt 现算（buttonsForSafeRect: 的 rect 即按钮版参考框），
+//   不落文件、只记在选择记录里；无模式混合触控在 vpad.m（控件外直接触屏点选，不切模式）。
 extern NSString *const S2AVPadLayoutButtonsIdentifier;
 // "gesture"（旧隐形手势版，已作废）：长按 = B、双击 = 背包、双指切模式、零按键画面全部删除。
 //   只留作旧选择记录的别名：selectIdentifier / lastKeysIdentifier 见到 gesture 按 buttons 处理，
@@ -38,8 +38,8 @@ CGFloat S2AVPadKeyOpacity(CGFloat idle, BOOL active);
 + (instancetype)defaultForSafeRect:(CGRect)rect split:(BOOL)split;
 + (instancetype)twoDForSafeRect:(CGRect)rect;
 // 星布谷地按钮版几何（效果图 24 + 全屏贴边）：调用方传全屏 bounds 内缩 8pt 的参考框，
-//   右 / 下 / 顶 / 左键按参考框边缘锚定，尺寸按点；A 树钮 92pt、转盘 ↑ 100pt、X / ZL 56pt、ZR 58×24。
-//   左右摇杆激活区各半屏、半径 56pt；右摇杆只做滑动视角，不画固定圈。
+//   右 / 下 / 顶 / 左键按参考框边缘锚定，尺寸按点；A 树钮 92pt、手套钮 ↑ 64pt、X / ZL 56pt、ZR 58×24。
+//   左右摇杆激活区各半屏、半径 56pt（左拖移动 / 右拖视角的满偏半径）；按钮版不画摇杆圈。
 + (instancetype)buttonsForSafeRect:(CGRect)rect;
 // 八方向十字键（没有摇杆的布局，即 2D 和从它改出来的）：触点落在十字键圆区内 → 方向位（上 1 / 下 2 / 左 4 / 右 8，斜角两位），
 //   圆区外或有摇杆的布局 → -1。圆心 = 四个方向键中心的平均，半径 = 最远方向键中心 + 半个键宽；正中心一小圈（半径 0.2）不算方向

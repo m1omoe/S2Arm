@@ -201,7 +201,7 @@
 "vpad.layout.touch" = "Tactile uniquement";
 "vpad.layout.touch.note" = "Masque les boutons à l'écran";
 "vpad.layout.buttonsLayout" = "Commandes par boutons";
-"vpad.layout.buttonsLayout.note" = "Stick gauche + A / Y + anneau d'outils + sac / téléphone / annuler";
+"vpad.layout.buttonsLayout.note" = "Glissez la moitié gauche pour bouger, la droite pour regarder ; A / Y + bouton gant pour l'anneau d'outils + sac / téléphone / annuler";
 "vpad.layouts.buttons.note" = "Affiche les boutons à l'écran";
 "vpad.layouts.copyName" = "%@ Copie";
 "vpad.layouts.edit" = "Modifier les boutons (position, taille, opacité, couleur)";
@@ -229,7 +229,7 @@
 "vpad.layouts.stickFixed.note" = "Les sticks restent à l'écran ; placez-les dans Modifier les boutons. Désactivé = le stick se centre là où votre doigt se pose. Ce jeu uniquement.";
 "vpad.layouts.title" = "Disposition tactile";
 "vpad.layouts.touch.note" = "Pour les jeux avec leurs propres commandes tactiles. Les boutons à l'écran s'éteignent ; maintenez quatre doigts pendant 1,5 s pour revenir.";
-"vpad.layouts.buttonsLayout.note" = "Stick gauche fixe en bas à gauche pour marcher ; glissez la moitié droite pour regarder. A interagit, Y ramasse, ↑ ouvre l'anneau d'outils, X sac, ZL téléphone, B annuler. Ouvrir un menu avec X / ZL / ↑ passe en tactile ; B revient au jeu. Pas d'appui long, de double toucher ni de geste à deux doigts.";
+"vpad.layouts.buttonsLayout.note" = "Glissez la moitié gauche pour bouger (relâchez pour vous arrêter) ; glissez la moitié droite pour regarder. A interagit, Y ramasse, le bouton gant ouvre l'anneau d'outils, X sac, ZL téléphone, B annuler. Touchez les objets directement pour les sélectionner. Pas d'appui long, de double toucher ni de geste à deux doigts.";
 "vpad.buttons.touchMode" = "Mode tactile";
 "vpad.buttons.pickupAll" = "Tout ramasser";
 "vpad.menu.editDisabled" = "Aucun bouton à modifier en mode tactile uniquement";
