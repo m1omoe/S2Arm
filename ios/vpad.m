@@ -426,7 +426,8 @@ static UIImage *vp_tool_image(NSInteger index);
     uint16_t _pointerSlots;   // 按键模式下虚拟按键收起时，触控板左键当触屏点占的槽（controller.m 转来，#1869 PR 2）
     NSMapTable<UITouch *, NSNumber *> *_slot;
     // 按钮版（内置方案 buttons）：复用默认布局的按键 / 摇杆 / 热点（rebuildKeys / keyAt / moveStick / publish），只加两件东西：
-    //   ① 菜单模式 _buttonsMenu（本局，不记选择记录）：点 X / ZL / ↑ 进菜单，抬手后自动切触屏透传；点取消 B 关闭，抬手后自动切回。
+    //   ① 菜单模式 _buttonsMenu（本局，不记选择记录）：点 X / ZL / ↑ 进菜单，抬手后自动切触屏透传；点取消 B 关闭，抬手后自动切回；
+    //      经转盘 / ↑ 开工具环进的菜单例外：环里第一下点选抬手后自动切回（选完工具不用再按 B，见 _dialReturnTouch）。
     //      菜单模式下摇杆与动作按钮不响应，只有取消 B / 设置齿轮仍走手柄（其余键淡到 35%，见 buttonsApplyMenuDim）。
     //   ② 两个独立小按钮（UIButton 子视图，不进 _controls，菜单模式下也点得到）：右上角「点触模式」切换（对话兜底）、
     //      拾取按钮上方的「拾取全部」（点一次发 6 次 Y）。没有长按 / 双击 / 双指手势。
@@ -436,6 +437,7 @@ static UIImage *vp_tool_image(NSInteger index);
     S2AVPadDialView *_dial;    // 工具转盘（效果图 21 右下角）：UP 键的画法，layoutSubviews 里按 UP 键框摆位
     NSInteger _dialToolIndex;  // 转盘记的当前工具（0～5 沿边顺序），-1 = 未知（开局 / 菜单里点过之后）
     BOOL _dialRingOpen;        // 本次菜单是经转盘 / ↑ 开的游戏内工具环：菜单里点过即记工具未知
+    UITouch *_dialReturnTouch; // 转盘开环后第一下透传点选的手指：抬手后自动回游戏模式（选完工具不用再按 B）；裸指针只比身份，同 _stick
     UILabel *_hud;                          // 触屏真值那一行（见 g_hud_on）
     S2AScreenLockView *_screenLock;
     _Atomic int _screenLocked;   // HID 线程也读，遮罩本身只在主线程操作
@@ -1204,7 +1206,7 @@ static void snap_restart_result(int result, const char *detail, void *context) {
 - (void)dealloc { [_screenLock removeFromSuperview]; [NSNotificationCenter.defaultCenter removeObserver:self]; [_gearFade invalidate]; [_fade invalidate]; [_holdLockTimer invalidate]; }
 - (void)clearTouches {
     S2A_MAIN_ONLY("-[S2AVPadView clearTouches]");
-    _buttonsMenu = NO;   // 失焦 / 接手柄 / 开设置都回游戏模式：菜单是不是还开着前端读不到，不猜（对话兜底按钮可再手动切）
+    _buttonsMenu = NO; _dialReturnTouch = nil;   // 失焦 / 接手柄 / 开设置都回游戏模式：菜单是不是还开着前端读不到，不猜（对话兜底按钮可再手动切）；自动回的记账手指一并作废
     [_fade invalidate]; _fade = nil;
     [_held removeAllObjects]; _stickPress = 0;
     _hapticState = (S2AVPadHapticState){0}; memset(_stickTravel, 0, sizeof _stickTravel); _impactFeedback = nil;
@@ -1760,8 +1762,10 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
     }
     // 按钮版的两个独立小按钮：点触模式切换在顶部中央（对话兜底，常驻）；拾取全部在 Y 键上方（菜单模式下收起，点它不该发 Y）
     {
-        // 点触模式 pill：中心 (373,37)（效果图 21 量取，设计空间），70×24；与 ZR 药丸间隔 5pt（效果图原样）
-        _touchModeBtn.frame = CGRectMake(CGRectGetMinX(_safeRect) + 338, CGRectGetMinY(_safeRect) + 25, 70, 24);
+        // 点触模式 pill：70×24，中心 x 按安全区宽右锚（中心 = 安全区宽 − 470），与 ZR 药丸（中心 = 宽 − 390、58 宽）恒隔 16pt；
+        //   旧写法写死左偏移 338（效果图 21 设计空间中心 373），真机安全区 814 比设计 832 窄，ZR 左移后与 pill 重叠 13pt（真机实测）。
+        //   代价：pill 左缘（宽 − 505）与缺省隐藏的 MINUS（中心 宽/2 − 106、30 宽）可能压一点——只在编辑页恢复 MINUS 时，缺省不显。
+        _touchModeBtn.frame = CGRectMake(CGRectGetMinX(_safeRect) + _safeRect.size.width - 505, CGRectGetMinY(_safeRect) + 25, 70, 24);
         _touchModeBtn.hidden = !_buttons || _editing; [self bringSubviewToFront:_touchModeBtn];
         _pickupAllBtn.hidden = !_buttons || _buttonsMenu || _editing;
         for (UILabel *key in _keys) if (key.tag == B_Y) {
@@ -2047,6 +2051,8 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
 //   沿边工具 = 按前端记的当前工具发 ←/→ 切过去（与「拾取全部」同一节拍 0.12 秒）。
 //   前端记不住游戏里的真实工具：只从自己发的 ←/→ 推（_dialToolIndex）；开环后玩家在游戏环里点选、或工具损坏换装，
 //   前端都不知道——开环并在菜单里点过之后记为未知（-1，见 touchesBegan 的菜单分支），下次沿边点改开环、不猜。
+//   开环进的菜单只为点选一次：第一下透传点选抬手后自动回游戏模式（_dialReturnTouch，见 end:），不用再按 B；
+//   背包 X / 手机 ZL 进的菜单不自动回，仍点取消 B 关闭（里面要连续点选整理）。
 //   还有两处要真机核：① → 是不是顺时针下一个（反了就把 LEFT / RIGHT 换过来）；
 //   ② 玩家游戏内工具环的排列是不是和转盘一致（不一致沿边切过去会落到错的工具上，须按转盘顺序重排）。
 //   沿边顺序（顺时针从顶）：0 斧、1 网、2 钓竿、3 弹弓、4 浇水壶、5 铲——与 vp_tool_image 的 index 一致。
@@ -2094,7 +2100,7 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
             if (_split && (!CGRectContainsPoint(_safeRect,p) || CGRectContainsPoint(_division,p))) continue;
             int k = [self keyAt:p];
             if (k == B_B || k == B_PLUS) { [_held setObject:@(k) forKey:t]; continue; }
-            if (_dialRingOpen) { _dialToolIndex = -1; _dialRingOpen = NO; LOG("工具转盘：菜单里点过，当前工具记为未知"); }   // 环里点选了哪个工具前端读不到，下次沿边点改开环、不猜
+            if (_dialRingOpen) { _dialToolIndex = -1; _dialRingOpen = NO; _dialReturnTouch = t; LOG("工具转盘：菜单里点过，当前工具记为未知"); }   // 环里点选了哪个工具前端读不到，下次沿边点改开环、不猜；这根手指抬手后自动回游戏模式（见 end:）
             [self beginSlot:t at:p]; continue;
         }
         if (_split && (!CGRectContainsPoint(_safeRect,p) || CGRectContainsPoint(_division,p))) continue;
@@ -2145,10 +2151,11 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
 }
 - (void)end:(NSSet<UITouch *> *)ts {
     uint32_t tap = 0;
-    BOOL enterMenu = NO, exitMenu = NO;   // 开菜单的键（X / ZL / ↑）/ 关菜单的键（B）抬手后才切模式：按键本身先发给游戏（见 buttonsSetMenu）
+    BOOL enterMenu = NO, exitMenu = NO, dialReturn = NO;   // 开菜单的键（X / ZL / ↑）/ 关菜单的键（B）/ 转盘点选完成，抬手后才切模式：按键与点选本身先发给游戏（见 buttonsSetMenu）
     for (UITouch *t in ts) {
         if (_touchOnly) { [self endSlot:t]; continue; }
-        if (_buttonsMenu) { NSNumber *n = [_held objectForKey:t]; if (!n) { [self endSlot:t]; continue; } }   // 菜单模式：没按着 B / ＋ 的手指是透传抬手
+        if (_buttonsMenu) { NSNumber *n = [_held objectForKey:t]; if (!n) { [self endSlot:t];
+            if (t == _dialReturnTouch) { _dialReturnTouch = nil; dialReturn = YES; } continue; } }   // 菜单模式：没按着 B / ＋ 的手指是透传抬手；转盘点选的那根抬手 = 选完，自动回游戏模式
         NSNumber *n = [_held objectForKey:t]; if (!n) continue; [_held removeObjectForKey:t];
         if (_buttons && !_buttonsMenu && (n.intValue == B_X || n.intValue == B_ZL || n.intValue == B_UP)) { enterMenu = YES; if (n.intValue == B_UP) _dialRingOpen = YES; }   // ↑ 开的环：菜单里点过即记工具未知
         else if (_buttons && _buttonsMenu && n.intValue == B_B) exitMenu = YES;
@@ -2163,7 +2170,8 @@ static NSString *const kSlideSwitchKey = @"S2AVPadSlideSwitch";   // 滑动切�
     // 先发一拍「按着」再发松开：pad.c 的短按锁存把这次按下留到 HID 下一次读取，和按键短按同一条路
     if (tap) { _stickPress |= tap; [self publish]; _stickPress &= ~tap; }
     [self publish]; [self wake];
-    if (enterMenu || exitMenu) [self buttonsSetMenu:enterMenu];
+    if (dialReturn) LOG("工具转盘：点选完成，自动回游戏模式（不用按 B）");
+    if (enterMenu || exitMenu || dialReturn) [self buttonsSetMenu:enterMenu];   // dialReturn 时 enterMenu 为 NO，即切回游戏模式
 }
 - (void)editRelease:(NSSet<UITouch *> *)ts {
     for (int i = 0; i < 2; i++) if (_ringDrag[i] && [ts containsObject:_ringDrag[i]]) { CGPoint c = _ring[i].center; NSError *e; _ringDrag[i] = nil;
