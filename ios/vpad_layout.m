@@ -4,6 +4,7 @@
 
 NSString *const S2AVPadLayoutDefaultIdentifier = @"default";
 NSString *const S2AVPadLayoutMineIdentifier = @"mine";
+NSString *const S2AVPadLayoutButtonsMineIdentifier = @"mine-buttons";
 // 纯触屏：没有虚拟按键，也就没有可编辑的几何，因此不落文件、只记在选择记录里。
 NSString *const S2AVPadLayoutTouchIdentifier = @"touch";
 // 星布谷地按钮版：看得见的按钮分工（左摇杆 + A / Y + 工具环 + 背包 / 手机 / 取消），不落文件、只记在选择记录里。
@@ -124,7 +125,7 @@ static CGRect normalized_rect(NSDictionary *value) {
     if ([_identifier isEqualToString:S2AVPadLayoutDefaultIdentifier]) return S2AL(@"vpad.layout.default");
     if ([_identifier isEqualToString:S2AVPadLayout2DIdentifier]) return S2AL(@"vpad.layout.2d");
     if ([_identifier isEqualToString:S2AVPadLayoutButtonsIdentifier] || [_identifier isEqualToString:S2AVPadLayoutGestureIdentifier]) return S2AL(@"vpad.layout.buttonsLayout");
-    if ([_identifier isEqualToString:S2AVPadLayoutMineIdentifier]) return S2AL(@"vpad.layout.mine");
+    if ([_identifier isEqualToString:S2AVPadLayoutMineIdentifier] || [_identifier isEqualToString:S2AVPadLayoutButtonsMineIdentifier]) return S2AL(@"vpad.layout.mine");
     return _name;
 }
 + (instancetype)defaultForSafeRect:(CGRect)rect {
@@ -189,21 +190,22 @@ static CGRect normalized_rect(NSDictionary *value) {
 }
 + (instancetype)buttonsForSafeRect:(CGRect)rect {
     CGFloat w = MAX(rect.size.width, 1), h = MAX(rect.size.height, 1), unit = MIN(w, h);
-    // 按钮版（效果图 21 定稿；iPhone 15 Pro Max 安全区 814×410，设计空间 832×419 换算见 docs/触屏直通.md）：
-    //   可见键只有 6 个：A 树钮 92pt (724,342)、B 46pt (626,358)、X 背包 56pt (792,40)、Y 46pt (649,293)、
-    //   ZL 手机 56pt (754,108)、ZR 笑脸药丸 58×24 (442,37)；其余 8 键缺省隐藏（编辑页可恢复）：
-    //   UP 100pt 在转盘中心 (734,237)——转盘控件就是它，点手套开游戏内工具环；
-    //   L (260,37) / MINUS (310,37) / DOWN (555,37) / R (605,37) 停在顶行空位；
-    //   LEFT (60,130) / RIGHT (60,190) 停在左缘；PLUS (130,43) 停在齿轮药丸右侧。
-    //   spec 顺序即 keyAt 重叠时的优先顺序：A 在最前。最紧一对 A–UP（转盘）9.5pt。
-    //   spec 元素：(id, 中心 x, 中心 y, 宽, 高, 圆角)，宽高按点、位置按当前安全区比例。
-    NSArray *spec = @[@[@"A", @(w - 108), @(h - 77), @92, @92, @46], @[@"B", @(w - 206), @(h - 61), @46, @46, @23],
-        @[@"X", @(w - 40), @(40), @56, @56, @28], @[@"Y", @(w - 183), @(h - 126), @46, @46, @23],
-        @[@"UP", @(w - 98), @(h - 182), @100, @100, @50], @[@"LEFT", @(60), @(130), @44, @44, @22],
-        @[@"RIGHT", @(60), @(190), @44, @44, @22], @[@"ZL", @(w - 78), @(108), @56, @56, @28],
-        @[@"ZR", @(w - 390), @(37), @58, @24, @12], @[@"PLUS", @(130), @(43), @48, @48, @24],
-        @[@"MINUS", @(w / 2 - 106), @(37), @30, @30, @15], @[@"L", @(w / 2 - 156), @(37), @30, @30, @15],
-        @[@"R", @(w / 2 + 189), @(37), @30, @30, @15], @[@"DOWN", @(w / 2 + 139), @(37), @30, @30, @15]];
+    // 按钮版（效果图 24 + 2026-12-12 用户定全屏贴边）：rect 是全屏 bounds 内缩 8pt 的参考框
+    //   （iPhone 15 Pro Max 横屏 932×430 → 参考框 (8,8,916,414)），不再按安全区 814×410 内缩。
+    //   可见键 6 个，屏幕中心：A 树钮 92pt (870,368)、B 46pt (720,372)、X 背包 56pt (896,36)、
+    //   Y 46pt (742,306)、ZL 手机 56pt (872,104)、ZR 笑脸药丸 58×24 (510,20)；转盘 UP 100pt (824,248)。
+    //   其余 8 键缺省隐藏（编辑页可恢复）：PLUS (104,36)、LEFT (30,130)、RIGHT (30,190) 贴左缘，
+    //   L (330,20) / MINUS (365,20) / DOWN (575,20) / R (615,20) 停顶行空位，不压 ZR 药丸（顶部只剩 ZR，无点触模式 pill）。
+    //   spec 顺序即 keyAt 重叠时的优先顺序：A 在最前。932×430 下任意两键不重叠，最紧 L–MINUS 5pt；
+    //   可见键最紧 X–ZL 16pt。
+    //   spec 元素：(id, 参考框内中心 x, 中心 y, 宽, 高, 圆角)，宽高按点、位置按参考框边缘锚定。
+    NSArray *spec = @[@[@"A", @(w - 54), @(h - 54), @92, @92, @46], @[@"B", @(w - 204), @(h - 50), @46, @46, @23],
+        @[@"X", @(w - 28), @(28), @56, @56, @28], @[@"Y", @(w - 182), @(h - 116), @46, @46, @23],
+        @[@"UP", @(w - 100), @(h - 174), @100, @100, @50], @[@"LEFT", @(22), @(122), @44, @44, @22],
+        @[@"RIGHT", @(22), @(182), @44, @44, @22], @[@"ZL", @(w - 52), @(96), @56, @56, @28],
+        @[@"ZR", @(w - 414), @(12), @58, @24, @12], @[@"PLUS", @(96), @(28), @48, @48, @24],
+        @[@"MINUS", @(w / 2 - 101), @(12), @30, @30, @15], @[@"L", @(w / 2 - 136), @(12), @30, @30, @15],
+        @[@"R", @(w / 2 + 149), @(12), @30, @30, @15], @[@"DOWN", @(w / 2 + 109), @(12), @30, @30, @15]];
     NSMutableArray *buttons = [NSMutableArray array];
     for (NSArray *s in spec) {
         CGFloat bw = [s[3] doubleValue], bh = [s[4] doubleValue];

@@ -9,7 +9,7 @@ extern NSString *const S2AVPadLayoutDefaultIdentifier;
 extern NSString *const S2AVPadLayoutTouchIdentifier;
 // "buttons"（星布谷地按钮版，2026-12-11 用户定：直接抄星布谷地，不要长按短按区分）：
 //   看得见的按钮分工——左下固定摇杆、右下大动作按钮 A、独立拾取 Y、工具环（十字键↑）+ 左右切工具、
-//   背包 X、手机 ZL、表情 ZR、取消 B、设置 ＋；右半屏滑动转视角。几何按当前安全区现算（buttonsForSafeRect:），
+//   背包 X、手机 ZL、表情 ZR、取消 B、设置 ＋；右半屏滑动转视角。几何按全屏 bounds 内缩 8pt 现算（buttonsForSafeRect: 的 rect 即按钮版参考框），
 //   不落文件、只记在选择记录里；菜单切换在 vpad.m（点 X / ZL / ↑ 进菜单时自动切触屏透传，点 B 回游戏）。
 extern NSString *const S2AVPadLayoutButtonsIdentifier;
 // "gesture"（旧隐形手势版，已作废）：长按 = B、双击 = 背包、双指切模式、零按键画面全部删除。
@@ -37,10 +37,9 @@ CGFloat S2AVPadKeyOpacity(CGFloat idle, BOOL active);
 + (instancetype)defaultForSafeRect:(CGRect)rect;
 + (instancetype)defaultForSafeRect:(CGRect)rect split:(BOOL)split;
 + (instancetype)twoDForSafeRect:(CGRect)rect;
-// 星布谷地按钮版几何（§5.1，横屏 iPhone 15 Pro Max 设计提案）：位置按安全区比例、尺寸按点；
-//   A 84pt（最大，右手拇指主键）、Y 64pt（A 左上方 45°、间距 100pt）、工具环 ↑ 64pt（右侧边缘中部）、
-//   ←/→ 48pt（工具环下方一排）、X / ZL 56pt（右上）、ZR 48pt、取消 B 56pt、设置 ＋ 48pt（左上）。
-//   左右摇杆激活区与默认布局相同（左半屏 / 右半屏、半径 60pt）；右摇杆只做滑动视角，不画固定圈。
+// 星布谷地按钮版几何（效果图 24 + 全屏贴边）：调用方传全屏 bounds 内缩 8pt 的参考框，
+//   右 / 下 / 顶 / 左键按参考框边缘锚定，尺寸按点；A 树钮 92pt、转盘 ↑ 100pt、X / ZL 56pt、ZR 58×24。
+//   左右摇杆激活区各半屏、半径 56pt；右摇杆只做滑动视角，不画固定圈。
 + (instancetype)buttonsForSafeRect:(CGRect)rect;
 // 八方向十字键（没有摇杆的布局，即 2D 和从它改出来的）：触点落在十字键圆区内 → 方向位（上 1 / 下 2 / 左 4 / 右 8，斜角两位），
 //   圆区外或有摇杆的布局 → -1。圆心 = 四个方向键中心的平均，半径 = 最远方向键中心 + 半个键宽；正中心一小圈（半径 0.2）不算方向
@@ -65,6 +64,8 @@ CGFloat S2AVPadKeyOpacity(CGFloat idle, BOOL active);
 @end
 // 拖动编辑存下的方案 id（每款游戏一份，覆盖保存）
 extern NSString *const S2AVPadLayoutMineIdentifier;
+// 按钮版里拖动编辑存下的方案 id：仍按按钮版行为 + 全屏参考框跑（普通 mine 按安全区跑，两者不混）
+extern NSString *const S2AVPadLayoutButtonsMineIdentifier;
 
 // 浮动摇杆「点按 = 按下摇杆」（LS / RS）：按住不超过 kS2AVPadStickTapSeconds、全程离按下点不超过 kS2AVPadStickTapMove 点，抬手时发一次按下
 //   （pad.c 短按锁存保证 HID 下一拍读得到）。推摇杆总会离开中心或按得更久，不会误判
