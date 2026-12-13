@@ -76,6 +76,10 @@ jobs:
         run: |
           python3 runtime/rewriter/prepare_deps.py "$RUNNER_TEMP/rewriter-deps"
           echo "S2A_REWRITER_DEPS=$RUNNER_TEMP/rewriter-deps" >> "$GITHUB_ENV"
+      - name: 统一 NuGet 源配置（新机还原）
+        run: |
+          find . -iname 'nuget.config' ! -path './services/nuget.config' -delete
+          python3 -c "open('nuget.config','w').write('<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<configuration>\n  <packageSources>\n    <clear />\n    <add key=\"nuget.org\" value=\"https://api.nuget.org/v3/index.json\" />\n    <add key=\"s2arm-local\" value=\"compat/packages\" />\n  </packageSources>\n  <packageSourceMapping>\n    <clear />\n    <packageSource key=\"nuget.org\"><package pattern=\"*\" /></packageSource>\n    <packageSource key=\"s2arm-local\"><package pattern=\"Ryujinx.LibHac\" /><package pattern=\"ZstdSharp.Port\" /></packageSource>\n  </packageSourceMapping>\n</configuration>\n')"
       - name: 编手机出包原生库（改写器 + nx_unpack，iOS 切片）
         run: |
           export DOTNET="$(command -v dotnet)"
