@@ -80,7 +80,8 @@ jobs:
         run: |
           export DOTNET="$(command -v dotnet)"
           bash pack/onphone/build_native.sh "$RUNNER_TEMP/native" rewrite ios
-          bash pack/onphone/build_native.sh "$RUNNER_TEMP/native" nxunpack ios
+          cd pack/onphone/nx_unpack_lib
+          bash "$GITHUB_WORKSPACE/pack/onphone/build_native.sh" "$RUNNER_TEMP/native" nxunpack ios
           ls -la "$RUNNER_TEMP/native" "$RUNNER_TEMP/native/nxu-pub-ios"
       - name: 手机出包暂存（CPython + 原生库 + 仓库子集 + 系统数据）
         run: |
