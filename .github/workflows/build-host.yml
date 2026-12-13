@@ -97,7 +97,11 @@ jobs:
             "$RUNNER_TEMP/native/libs2a_rewrite-ios.dylib" \
             "$RUNNER_TEMP/native/nxu-pub-ios/s2a_nx_unpack.dylib"
       - name: 出壳（带手机出包暂存）
-        run: S2A_ONPHONE_STAGE="$RUNNER_TEMP/onphone-stage" bash pack/shell_build.sh "$RUNNER_TEMP/s2arm-shell"
+        run: |
+          git status --porcelain | head -50
+          git checkout -- .
+          git clean -fd
+          S2A_ONPHONE_STAGE="$RUNNER_TEMP/onphone-stage" bash pack/shell_build.sh "$RUNNER_TEMP/s2arm-shell"
       - name: 组装通用宿主并打未签名 IPA
         run: |
           mkdir -p "$RUNNER_TEMP/host"
