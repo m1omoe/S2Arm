@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: Apache-2.0
+# 出通用宿主 App（只有壳的容器，带手机出包组件）：壳带 S2A_ONPHONE_STAGE 暂存（CPython + 原生库 + 仓库子集），
+# 游戏库设置里才有「在这台 iPhone 上出包」入口（ios/onphone_pack_ui.m 按包内组件判，官方 0.8.0 发版壳没带暂存、入口不出）。
+# 源码默认取上游 v0.8.0 标签；source_repo/source_ref 可指 fork 自己的分支（如按钮版）。
+# 产物：未签名 S2Arm.ipa（自签装机）+ 壳清单。放置位置：fork 的 .github/workflows/build-host.yml（经网页端放入；编程接口推不了工作流文件）。
+name: build-host
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_repo:
+        description: 源码仓库（owner/repo）
+        default: jhaizhou-ops/S2Arm
+      source_ref:
+        description: 源码 ref（标签 / 分支 / 提交号）
+        default: v0.8.0
+      bundle_id:
+        description: 宿主包名（自签描述文件 App ID 是什么就填什么）
+        default: dev.s2arm.shell
+      version:
+        description: CFBundleShortVersionString
+        default: 0.8.0
+      display_version:
+        description: 界面版本字 S2ADisplayVersion
+        default: v0.8.0
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    # 同 build-shell：tools/toolchain.env 钉 IPHONEOS_SDK_MAJOR=27，用 xcode-27 镜像
+    runs-on: xcode-27
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.source_repo }}
+          ref: ${{ inputs.source_ref }}
+          # 出壳要核「输入表里的文件无未提交改动」并取 HEAD 提交号：全量检出
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: compat/tree/global.json
+      - name: bash 5 与 GNU Make 4、meson、ninja、cmake
+        run: |
+          brew install bash make meson ninja cmake
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+          python3 -m pip install Pillow==12.3.0
+      - name: 选 Xcode 27
+        run: |
+          XC=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode-27*.app 2>/dev/null | sort -V | tail -n 1)
+          [ -n "$XC" ] || { echo "镜像里找不到 Xcode 27"; ls /Applications; exit 1; }
+          echo "S2A_DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XC/Contents/Developer" xcrun --sdk iphoneos --show-sdk-version
+      - name: Metal 工具链缺失时补下载
+        run: |
+          export DEVELOPER_DIR="$S2A_DEVELOPER_DIR"
+          OUT=$(xcrun -sdk iphoneos metal --version 2>/dev/null || true)
+          case "$OUT" in
+            *"Apple metal version "*) echo "$OUT";;
+            *) xcodebuild -downloadComponent MetalToolchain;;
+          esac
+      - name: 取 CPython iOS XCframework（python.org 官方，钉版本与哈希）
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fLO https://www.python.org/ftp/python/3.15.3/python-3.15.3-iOS-XCframework.tar.gz
+          echo "0b397be1701f9a82169a0105fb726ec094b42cf0c8e8e53a0a23eb459481278e python-3.15.3-iOS-XCframework.tar.gz" | shasum -a 256 -c -
+          tar xzf python-3.15.3-iOS-XCframework.tar.gz
+          ls -d "$RUNNER_TEMP"/Python.xcframework "$RUNNER_TEMP"/*/Python.xcframework 2>/dev/null || find "$RUNNER_TEMP" -maxdepth 3 -name Python.xcframework
+      - name: 编手机出包原生库（改写器 + nx_unpack，iOS 切片）
+        run: |
+          export DOTNET="$(command -v dotnet)"
+          bash pack/onphone/build_native.sh "$RUNNER_TEMP/native" rewrite ios
+          bash pack/onphone/build_native.sh "$RUNNER_TEMP/native" nxunpack ios
+          ls -la "$RUNNER_TEMP/native" "$RUNNER_TEMP/native/nxu-pub-ios"
+      - name: 手机出包暂存（CPython + 原生库 + 仓库子集 + 系统数据）
+        run: |
+          XC=$(find "$RUNNER_TEMP" -maxdepth 3 -name Python.xcframework -type d | head -1)
+          [ -n "$XC" ] || { echo "找不到 Python.xcframework"; exit 1; }
+          bash pack/onphone/stage_ios.sh "$RUNNER_TEMP/onphone-stage" "$XC" \
+            "$RUNNER_TEMP/native/libs2a_rewrite-ios.dylib" \
+            "$RUNNER_TEMP/native/nxu-pub-ios/s2a_nx_unpack.dylib"
+      - name: 出壳（带手机出包暂存）
+        run: S2A_ONPHONE_STAGE="$RUNNER_TEMP/onphone-stage" bash pack/shell_build.sh "$RUNNER_TEMP/s2arm-shell"
+      - name: 组装通用宿主并打未签名 IPA
+        run: |
+          mkdir -p "$RUNNER_TEMP/host"
+          python3 pack/ship_ext.py container --shell-only \
+            --shell "$RUNNER_TEMP/s2arm-shell" \
+            --out "$RUNNER_TEMP/host/S2Arm.app" \
+            --bundle-id "${{ inputs.bundle_id }}" \
+            --icon launchers/macos/Branding/AppIcon-iOS.png \
+            --host-abi 1 \
+            --version "${{ inputs.version }}" \
+            --display-version "${{ inputs.display_version }}" \
+            --sign none
+          # 入口判据（ios/onphone_pack_ui.m s2a_shell_onphone_pack_ok）：两件都在，设置里才出「在这台 iPhone 上出包」
+          test -f "$RUNNER_TEMP/host/S2Arm.app/Frameworks/Python.framework/Python"
+          test -f "$RUNNER_TEMP/host/S2Arm.app/onphone/s2a_py/pack/onphone/phone_pack.py"
+          python3 pack/app_bundle.py write_ipa "$RUNNER_TEMP/host/S2Arm.app" "$RUNNER_TEMP/host/S2Arm.ipa"
+          cp "$RUNNER_TEMP/s2arm-shell/manifest.json" "$RUNNER_TEMP/host/shell-manifest.json"
+          ls -la "$RUNNER_TEMP/host"
+      - name: 上传宿主 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: s2arm-host-${{ inputs.source_ref }}
+          path: |
+            ${{ runner.temp }}/host/S2Arm.ipa
+            ${{ runner.temp }}/host/shell-manifest.json
+          if-no-files-found: error
