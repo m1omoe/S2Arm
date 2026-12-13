@@ -72,6 +72,10 @@ jobs:
           echo "0b397be1701f9a82169a0105fb726ec094b42cf0c8e8e53a0a23eb459481278e  python-3.15.3-iOS-XCframework.tar.gz" | shasum -a 256 -c -
           tar xzf python-3.15.3-iOS-XCframework.tar.gz
           ls -d "$RUNNER_TEMP"/Python.xcframework "$RUNNER_TEMP"/*/Python.xcframework 2>/dev/null || find "$RUNNER_TEMP" -maxdepth 3 -name Python.xcframework
+      - name: 准备改写器固定依赖（Capstone / LZ4 钉版源码）
+        run: |
+          python3 runtime/rewriter/prepare_deps.py "$RUNNER_TEMP/rewriter-deps"
+          echo "S2A_REWRITER_DEPS=$RUNNER_TEMP/rewriter-deps" >> "$GITHUB_ENV"
       - name: 编手机出包原生库（改写器 + nx_unpack，iOS 切片）
         run: |
           export DOTNET="$(command -v dotnet)"
