@@ -105,7 +105,7 @@ jobs:
       - name: 组装通用宿主并打未签名 IPA
         run: |
           mkdir -p "$RUNNER_TEMP/host"
-          python3 pack/ship_ext.py container --shell-only \
+          "$S2A_PYTHON" pack/ship_ext.py container --shell-only \
             --shell "$RUNNER_TEMP/s2arm-shell" \
             --out "$RUNNER_TEMP/host/S2Arm.app" \
             --bundle-id "${{ inputs.bundle_id }}" \
@@ -117,7 +117,7 @@ jobs:
           # 入口判据（ios/onphone_pack_ui.m s2a_shell_onphone_pack_ok）：两件都在，设置里才出「在这台 iPhone 上出包」
           test -f "$RUNNER_TEMP/host/S2Arm.app/Frameworks/Python.framework/Python"
           test -f "$RUNNER_TEMP/host/S2Arm.app/onphone/s2a_py/pack/onphone/phone_pack.py"
-          python3 pack/app_bundle.py write_ipa "$RUNNER_TEMP/host/S2Arm.app" "$RUNNER_TEMP/host/S2Arm.ipa"
+          "$S2A_PYTHON" pack/app_bundle.py write_ipa "$RUNNER_TEMP/host/S2Arm.app" "$RUNNER_TEMP/host/S2Arm.ipa"
           cp "$RUNNER_TEMP/s2arm-shell/manifest.json" "$RUNNER_TEMP/host/shell-manifest.json"
           ls -la "$RUNNER_TEMP/host"
       - name: 上传宿主 IPA
