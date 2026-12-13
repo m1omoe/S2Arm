@@ -50,7 +50,9 @@ jobs:
         run: |
           brew install bash make meson ninja cmake
           echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
-          python3 -m pip install Pillow==12.3.0 -r pack/fonts/requirements.txt
+          "$pythonLocation/bin/python3" -m pip install Pillow==12.3.0 -r pack/fonts/requirements.txt
+          echo "S2A_PYTHON=$pythonLocation/bin/python3" >> "$GITHUB_ENV"
+          "$pythonLocation/bin/python3" -c "import fontTools, pathops; print('fonttools', fontTools.version)"
       - name: 选 Xcode 27
         run: |
           XC=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode-27*.app 2>/dev/null | sort -V | tail -n 1)
